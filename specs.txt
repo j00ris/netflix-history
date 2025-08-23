@@ -26,3 +26,7 @@
 - Rename movies.yml and a shows.yml to <profile>_movies.yml and a <profile>_shows.yml
 - Write a <profile>_netflix_viewing_history.htm file per profile, presenting (rendering) all the other output files (except for the .json), separating the data using titles but no paragraphs of text (replacing the 'netflix_viewing_history.md' files from version 1)
 - Split the monthly line charts into separate files by year
+
+# Version 2.2
+- Render the yaml lists in the htm files instead of linking to them
+- Ensure that the lists of video_names on the line charts never overlap, e.g. by moving some of them higher up

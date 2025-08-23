@@ -14,6 +14,7 @@ from datetime import datetime
 from collections import defaultdict, Counter
 import matplotlib.pyplot as plt
 import yaml
+import calendar
 
 
 def load_special_shows():
@@ -129,6 +130,143 @@ def get_quarter(month):
     return None
 
 
+def generate_html_report(profile, profile_dir):
+    """Generate an HTML report for a specific profile."""
+    report_path = os.path.join(profile_dir, f'{profile}_netflix_viewing_history.htm')
+    
+    # List all PNG files for this profile
+    png_files = []
+    yml_files = []
+    
+    for filename in os.listdir(profile_dir):
+        if filename.endswith('.png'):
+            png_files.append(filename)
+        elif filename.endswith('.yml') and filename != f'{profile}_netflix_viewing_history.htm':
+            yml_files.append(filename)
+    
+    png_files.sort()
+    yml_files.sort()
+    
+    with open(report_path, 'w', encoding='utf-8') as f:
+        f.write(f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{profile} - Netflix Viewing History</title>
+    <style>
+        body {{
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }}
+        .container {{
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }}
+        h1 {{
+            color: #e50914;
+            border-bottom: 3px solid #e50914;
+            padding-bottom: 10px;
+        }}
+        h2 {{
+            color: #333;
+            margin-top: 40px;
+            margin-bottom: 20px;
+        }}
+        .charts-grid {{
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 20px;
+            margin-bottom: 40px;
+        }}
+        .chart-item {{
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            overflow: hidden;
+            background: white;
+        }}
+        .chart-item img {{
+            width: 100%;
+            height: auto;
+            display: block;
+        }}
+        .chart-title {{
+            padding: 10px;
+            background-color: #f8f9fa;
+            font-weight: bold;
+            font-size: 14px;
+        }}
+        .video-lists {{
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+        }}
+        .list-item {{
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 15px;
+            background: white;
+        }}
+        .list-title {{
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: #e50914;
+        }}
+        .file-link {{
+            color: #0066cc;
+            text-decoration: none;
+            font-family: monospace;
+            font-size: 12px;
+        }}
+        .file-link:hover {{
+            text-decoration: underline;
+        }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>{profile} - Netflix Viewing History Report</h1>
+""")
+        
+        # Charts section
+        if png_files:
+            f.write("        <h2>Charts</h2>\n")
+            f.write("        <div class=\"charts-grid\">\n")
+            for png_file in png_files:
+                # Extract description from filename
+                description = png_file.replace(f'{profile}_', '').replace('.png', '').replace('_', ' ').title()
+                f.write(f"""            <div class="chart-item">
+                <div class="chart-title">{description}</div>
+                <img src="{png_file}" alt="{description}">
+            </div>
+""")
+            f.write("        </div>\n")
+        
+        # Video Lists section
+        if yml_files:
+            f.write("        <h2>Video Lists</h2>\n")
+            f.write("        <div class=\"video-lists\">\n")
+            for yml_file in yml_files:
+                description = yml_file.replace(f'{profile}_', '').replace('.yml', '').title()
+                f.write(f"""            <div class="list-item">
+                <div class="list-title">{description}</div>
+                <a href="{yml_file}" class="file-link">{yml_file}</a>
+            </div>
+""")
+            f.write("        </div>\n")
+        
+        f.write("""    </div>
+</body>
+</html>""")
+    
+    print(f"Generated HTML report: {report_path}")
+
+
 def process_csv_file(csv_path, output_dir, special_shows):
     """Process a single CSV file and generate all outputs."""
     filename = os.path.basename(csv_path)
@@ -172,6 +310,9 @@ def process_csv_file(csv_path, output_dir, special_shows):
     
     # Generate visualizations
     generate_visualizations(processed_data, profile, profile_dir)
+    
+    # Generate HTML report for this profile
+    generate_html_report(profile, profile_dir)
 
 
 def generate_visualizations(data, profile, output_dir):
@@ -262,39 +403,55 @@ def generate_visualizations(data, profile, output_dir):
     plt.savefig(os.path.join(output_dir, f'{profile}_episodes_by_quarter.png'), dpi=300, bbox_inches='tight')
     plt.close()
     
-    # 4. Number of show episodes (any show) started by month
+    # 4. Number of show episodes (any show) started by month (split by year)
     monthly_episodes = defaultdict(int)
     monthly_shows = defaultdict(lambda: defaultdict(int))
+    yearly_episodes = defaultdict(lambda: defaultdict(int))
+    yearly_shows = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
+    
     for item in shows:
         if item['month'] and item['year']:
             month_key = f"{item['year']}-{item['month']:02d}"
             monthly_episodes[month_key] += 1
             monthly_shows[month_key][item['video_name']] += 1
+            
+            # Group by year for separate charts
+            year = item['year']
+            month_num = item['month']
+            yearly_episodes[year][month_num] += 1
+            yearly_shows[year][month_num][item['video_name']] += 1
     
-    sorted_months = sorted(monthly_episodes.items())
-    plt.figure(figsize=(15, 6))
-    months_list = [m for m, count in sorted_months]
-    episodes_month_list = [count for m, count in sorted_months]
-    plt.plot(months_list, episodes_month_list, marker='o')
-    plt.xlabel('Month')
-    plt.ylabel('Number of Episodes')
-    plt.title(f'{profile} - Show Episodes by Month')
-    
-    # Add video names annotations at each point (top shows for that month)
-    for i, (month, count) in enumerate(sorted_months):
-        if count > 0:
-            top_shows_month = sorted(monthly_shows[month].items(), key=lambda x: x[1], reverse=True)[:3]
-            show_names = [f"{name} ({cnt})" for name, cnt in top_shows_month]
-            annotation_text = "\n".join(show_names)
-            plt.annotate(annotation_text, (i, count), 
-                        xytext=(10, 20), textcoords='offset points',
-                        fontsize=8, ha='left',
-                        bbox={'boxstyle': 'round,pad=0.3', 'facecolor': 'yellow', 'alpha': 0.7})
-    
-    plt.xticks(rotation=45)
-    plt.tight_layout()
-    plt.savefig(os.path.join(output_dir, f'{profile}_episodes_by_month.png'), dpi=300, bbox_inches='tight')
-    plt.close()
+    # Create separate charts for each year
+    for year in sorted(yearly_episodes.keys()):
+        year_data = yearly_episodes[year]
+        if not year_data:
+            continue
+            
+        sorted_months = sorted(year_data.items())
+        plt.figure(figsize=(12, 6))
+        months_list = [calendar.month_name[month] for month, count in sorted_months]
+        episodes_month_list = [count for month, count in sorted_months]
+        plt.plot(months_list, episodes_month_list, marker='o')
+        plt.xlabel('Month')
+        plt.ylabel('Number of Episodes')
+        plt.title(f'{profile} - Show Episodes by Month ({year})')
+        
+        # Add video names annotations at each point (top shows for that month)
+        for i, (month, count) in enumerate(sorted_months):
+            if count > 0:
+                month_shows = yearly_shows[year][month]
+                top_shows_month = sorted(month_shows.items(), key=lambda x: x[1], reverse=True)[:3]
+                show_names = [f"{name} ({cnt})" for name, cnt in top_shows_month]
+                annotation_text = "\n".join(show_names)
+                plt.annotate(annotation_text, (i, count), 
+                            xytext=(10, 20), textcoords='offset points',
+                            fontsize=8, ha='left',
+                            bbox={'boxstyle': 'round,pad=0.3', 'facecolor': 'yellow', 'alpha': 0.7})
+        
+        plt.xticks(rotation=45)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_dir, f'{profile}_episodes_by_month_{year}.png'), dpi=300, bbox_inches='tight')
+        plt.close()
     
     # 5. Number of movies started by quarter
     quarterly_movies = defaultdict(int)
@@ -324,29 +481,43 @@ def generate_visualizations(data, profile, output_dir):
         plt.savefig(os.path.join(output_dir, f'{profile}_movies_by_quarter.png'), dpi=300, bbox_inches='tight')
         plt.close()
     
-    # 6. Number of movies started by month
+    # 6. Number of movies started by month (split by year)
     monthly_movies = defaultdict(int)
     monthly_movie_names = defaultdict(list)
+    yearly_movies = defaultdict(lambda: defaultdict(int))
+    yearly_movie_names = defaultdict(lambda: defaultdict(list))
+    
     for item in movies:
         if item['month'] and item['year']:
             month_key = f"{item['year']}-{item['month']:02d}"
             monthly_movies[month_key] += 1
             monthly_movie_names[month_key].append(item['video_name'])
+            
+            # Group by year for separate charts
+            year = item['year']
+            month_num = item['month']
+            yearly_movies[year][month_num] += 1
+            yearly_movie_names[year][month_num].append(item['video_name'])
     
-    if monthly_movies:
-        sorted_movie_months = sorted(monthly_movies.items())
-        plt.figure(figsize=(15, 6))
-        movie_months_list = [m for m, count in sorted_movie_months]
-        movie_month_counts = [count for m, count in sorted_movie_months]
+    # Create separate charts for each year
+    for year in sorted(yearly_movies.keys()):
+        year_data = yearly_movies[year]
+        if not year_data:
+            continue
+            
+        sorted_movie_months = sorted(year_data.items())
+        plt.figure(figsize=(12, 6))
+        movie_months_list = [calendar.month_name[month] for month, count in sorted_movie_months]
+        movie_month_counts = [count for month, count in sorted_movie_months]
         plt.plot(movie_months_list, movie_month_counts, marker='o', color='red')
         plt.xlabel('Month')
         plt.ylabel('Number of Movies')
-        plt.title(f'{profile} - Movies by Month')
+        plt.title(f'{profile} - Movies by Month ({year})')
         
         # Add movie names annotations at each point
         for i, (month, count) in enumerate(sorted_movie_months):
             if count > 0:
-                movie_list = monthly_movie_names[month][:3]  # Show top 3 movies
+                movie_list = yearly_movie_names[year][month][:3]  # Show top 3 movies
                 annotation_text = "\n".join(movie_list)
                 plt.annotate(annotation_text, (i, count), 
                             xytext=(10, 20), textcoords='offset points',
@@ -355,7 +526,7 @@ def generate_visualizations(data, profile, output_dir):
         
         plt.xticks(rotation=45)
         plt.tight_layout()
-        plt.savefig(os.path.join(output_dir, f'{profile}_movies_by_month.png'), dpi=300, bbox_inches='tight')
+        plt.savefig(os.path.join(output_dir, f'{profile}_movies_by_month_{year}.png'), dpi=300, bbox_inches='tight')
         plt.close()
     
     # 7. Number of videos started by date, overall top 20
@@ -438,60 +609,13 @@ def generate_visualizations(data, profile, output_dir):
     unique_shows = sorted({item['video_name'] for item in shows})
     
     # Create YAML files for the lists
-    with open(os.path.join(output_dir, 'movies.yml'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(output_dir, f'{profile}_movies.yml'), 'w', encoding='utf-8') as f:
         yaml.dump(unique_movies, f, default_flow_style=False, allow_unicode=True)
     
-    with open(os.path.join(output_dir, 'shows.yml'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(output_dir, f'{profile}_shows.yml'), 'w', encoding='utf-8') as f:
         yaml.dump(unique_shows, f, default_flow_style=False, allow_unicode=True)
     
     print(f"Generated all visualizations for {profile}")
-
-
-def generate_markdown_report(output_dir, profiles):
-    """Generate a comprehensive markdown report of all output files."""
-    report_path = os.path.join(output_dir, 'netflix_viewing_history.md')
-    
-    with open(report_path, 'w', encoding='utf-8') as f:
-        f.write("# Netflix Viewing History Report\n\n")
-        
-        for profile in profiles:
-            profile_dir = os.path.join(output_dir, profile)
-            if not os.path.exists(profile_dir):
-                continue
-                
-            f.write(f"## {profile}\n\n")
-            
-            # List all PNG files for this profile
-            png_files = []
-            yml_files = []
-            
-            for filename in os.listdir(profile_dir):
-                if filename.endswith('.png'):
-                    png_files.append(filename)
-                elif filename.endswith('.yml'):
-                    yml_files.append(filename)
-            
-            png_files.sort()
-            yml_files.sort()
-            
-            # Charts section
-            if png_files:
-                f.write("### Charts\n\n")
-                for png_file in png_files:
-                    # Extract description from filename
-                    description = png_file.replace(f'{profile}_', '').replace('.png', '').replace('_', ' ').title()
-                    f.write(f"- {description}: `{png_file}`\n")
-                f.write("\n")
-            
-            # Video Lists section
-            if yml_files:
-                f.write("### Video Lists\n\n")
-                for yml_file in yml_files:
-                    description = yml_file.replace('.yml', '').title()
-                    f.write(f"- {description}: `{yml_file}`\n")
-                f.write("\n")
-    
-    print(f"Generated markdown report: {report_path}")
 
 
 def main():
@@ -520,18 +644,12 @@ def main():
     
     print(f"Found {len(csv_files)} CSV file(s) to process")
     
-    # Process each CSV file and collect profile names
-    profiles = []
+    # Process each CSV file
     for csv_file in csv_files:
         csv_path = os.path.join(input_dir, csv_file)
         profile = extract_profile_from_filename(csv_file)
         if profile:
-            profiles.append(profile)
             process_csv_file(csv_path, output_dir, special_shows)
-    
-    # Generate markdown report
-    if profiles:
-        generate_markdown_report(output_dir, profiles)
     
     print("All files processed successfully!")
 
