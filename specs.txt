@@ -1,4 +1,4 @@
-# version 1
+# Version 1
 - Write a python 3 script to read all csv files from the local 'input' directory and for each, write several output files to a subdirectory of the local 'output' directory
 - Extract the 'profile' field from the filename of the source csv file from Netflix Parental Controls (splitting on '-'): 'NetflixViewingHistory-<profile>-<...>.csv' and create the subdirectory with that name (exit if a subdirectory already exists with any of those names)
 - Extract the 'title, start_date' fields from the contents of the source csv file, transform date to YYYY-MM-DD and the following additional fields from those 2 fields (splitting title on only the first and last ': ', and start_date on '/' and using date functions): 'video_type:show/movie, video_name, show_season, show_episode, year, month, day, day_of_week'
@@ -15,9 +15,14 @@
   - Number of videos started by day_of_week, separate file for each quarter
 - Write a README.md and a requirements.txt
 
-# version 2
-- Read in the shows.yml config file which shows don't follow the usual format in the csv files (fewer ': '). For those shows, use show name as season name as well.
+# Version 2
+- Read in the shows.yml config file which shows don't follow the usual format in the csv files (fewer ': '). For those shows, use video_name as show_season as well.
 - On bar charts, print the value with each bar
 - On line charts, print the list of video_names (most watched on top) with each point
-- Write a movies.yml and a shows.yml file with an alphabetical list of all such videos watched (replacing the '..._alphabetical.txt' files from version 1)
-- Write a netflix_viewing_history.md file presenting all the other output files (except for the .json), separating the data using titles but no paragraphs of text
+- Write a movies.yml and a shows.yml file per profile, with an alphabetical list of all such videos watched (replacing the '..._alphabetical.txt' files from version 1)
+- Write a netflix_viewing_history.md file per profile, presenting all the other output files (except for the .json), separating the data using titles but no paragraphs of text
+
+# Version 2.1
+- Rename movies.yml and a shows.yml to <profile>_movies.yml and a <profile>_shows.yml
+- Write a <profile>_netflix_viewing_history.htm file per profile, presenting (rendering) all the other output files (except for the .json), separating the data using titles but no paragraphs of text (replacing the 'netflix_viewing_history.md' files from version 1)
+- Split the monthly line charts into separate files by year

@@ -13,10 +13,18 @@ import re
 from datetime import datetime
 from collections import defaultdict, Counter
 import matplotlib.pyplot as plt
-import matplotlib.dates as mdates
-import pandas as pd
-from pathlib import Path
-import calendar
+import yaml
+
+
+def load_special_shows():
+    """Load the list of shows that don't follow the usual format."""
+    special_shows = []
+    if os.path.exists('shows.yml'):
+        with open('shows.yml', 'r', encoding='utf-8') as f:
+            data = yaml.safe_load(f)
+            if isinstance(data, list):
+                special_shows = data
+    return special_shows
 
 
 def extract_profile_from_filename(filename):
@@ -28,8 +36,26 @@ def extract_profile_from_filename(filename):
     return None
 
 
-def parse_title(title):
+def parse_title(title, special_shows=None):
     """Parse title into video_type, video_name, show_season, show_episode."""
+    if special_shows is None:
+        special_shows = []
+    
+    # Check if this title starts with any of the special shows
+    for special_show in special_shows:
+        if title.startswith(special_show):
+            # For special shows, use show name as season name as well
+            episode_part = title[len(special_show):].strip()
+            if episode_part.startswith(':'):
+                episode_part = episode_part[1:].strip()
+            
+            return {
+                'video_type': 'show',
+                'video_name': special_show,
+                'show_season': special_show,
+                'show_episode': episode_part if episode_part else None
+            }
+    
     # Split on first ':' and last ':' to identify show vs movie
     colons = [i for i, char in enumerate(title) if char == ':']
     
@@ -103,7 +129,7 @@ def get_quarter(month):
     return None
 
 
-def process_csv_file(csv_path, output_dir):
+def process_csv_file(csv_path, output_dir, special_shows):
     """Process a single CSV file and generate all outputs."""
     filename = os.path.basename(csv_path)
     profile = extract_profile_from_filename(filename)
@@ -126,7 +152,7 @@ def process_csv_file(csv_path, output_dir):
     with open(csv_path, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         for row in reader:
-            title_info = parse_title(row['Title'])
+            title_info = parse_title(row['Title'], special_shows)
             date_info = parse_date(row['Date'])
             
             processed_row = {
@@ -163,10 +189,16 @@ def generate_visualizations(data, profile, output_dir):
     plt.figure(figsize=(12, 8))
     shows_names = [name for name, count in top_20_shows]
     shows_counts = [count for name, count in top_20_shows]
-    plt.barh(range(len(shows_names)), shows_counts)
+    bars = plt.barh(range(len(shows_names)), shows_counts)
     plt.yticks(range(len(shows_names)), shows_names)
     plt.xlabel('Number of Episodes')
     plt.title(f'{profile} - Top 20 Shows by Episodes Watched')
+    
+    # Add value labels on bars
+    for i, (bar, count) in enumerate(zip(bars, shows_counts)):
+        plt.text(bar.get_width() + 0.3, bar.get_y() + bar.get_height()/2, 
+                str(count), ha='left', va='center')
+    
     plt.tight_layout()
     plt.gca().invert_yaxis()
     plt.savefig(os.path.join(output_dir, f'{profile}_top_20_shows_overall.png'), dpi=300, bbox_inches='tight')
@@ -188,10 +220,16 @@ def generate_visualizations(data, profile, output_dir):
             plt.figure(figsize=(12, 8))
             quarter_names = [name for name, count in top_shows_quarter]
             quarter_counts = [count for name, count in top_shows_quarter]
-            plt.barh(range(len(quarter_names)), quarter_counts)
+            bars = plt.barh(range(len(quarter_names)), quarter_counts)
             plt.yticks(range(len(quarter_names)), quarter_names)
             plt.xlabel('Number of Episodes')
             plt.title(f'{profile} - Top Shows by Episodes ({quarter_key})')
+            
+            # Add value labels on bars
+            for i, (bar, count) in enumerate(zip(bars, quarter_counts)):
+                plt.text(bar.get_width() + 0.3, bar.get_y() + bar.get_height()/2, 
+                        str(count), ha='left', va='center')
+            
             plt.tight_layout()
             plt.gca().invert_yaxis()
             plt.savefig(os.path.join(output_dir, f'{profile}_shows_by_quarter_{quarter_key}.png'), dpi=300, bbox_inches='tight')
@@ -209,10 +247,16 @@ def generate_visualizations(data, profile, output_dir):
     plt.figure(figsize=(12, 6))
     quarters_list = [q for q, count in sorted_quarters]
     episodes_list = [count for q, count in sorted_quarters]
-    plt.bar(quarters_list, episodes_list)
+    bars = plt.bar(quarters_list, episodes_list)
     plt.xlabel('Quarter')
     plt.ylabel('Number of Episodes')
     plt.title(f'{profile} - Show Episodes by Quarter')
+    
+    # Add value labels on bars
+    for bar, count in zip(bars, episodes_list):
+        plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                str(count), ha='center', va='bottom')
+    
     plt.xticks(rotation=45)
     plt.tight_layout()
     plt.savefig(os.path.join(output_dir, f'{profile}_episodes_by_quarter.png'), dpi=300, bbox_inches='tight')
@@ -220,10 +264,12 @@ def generate_visualizations(data, profile, output_dir):
     
     # 4. Number of show episodes (any show) started by month
     monthly_episodes = defaultdict(int)
+    monthly_shows = defaultdict(lambda: defaultdict(int))
     for item in shows:
         if item['month'] and item['year']:
             month_key = f"{item['year']}-{item['month']:02d}"
             monthly_episodes[month_key] += 1
+            monthly_shows[month_key][item['video_name']] += 1
     
     sorted_months = sorted(monthly_episodes.items())
     plt.figure(figsize=(15, 6))
@@ -233,6 +279,18 @@ def generate_visualizations(data, profile, output_dir):
     plt.xlabel('Month')
     plt.ylabel('Number of Episodes')
     plt.title(f'{profile} - Show Episodes by Month')
+    
+    # Add video names annotations at each point (top shows for that month)
+    for i, (month, count) in enumerate(sorted_months):
+        if count > 0:
+            top_shows_month = sorted(monthly_shows[month].items(), key=lambda x: x[1], reverse=True)[:3]
+            show_names = [f"{name} ({cnt})" for name, cnt in top_shows_month]
+            annotation_text = "\n".join(show_names)
+            plt.annotate(annotation_text, (i, count), 
+                        xytext=(10, 20), textcoords='offset points',
+                        fontsize=8, ha='left',
+                        bbox={'boxstyle': 'round,pad=0.3', 'facecolor': 'yellow', 'alpha': 0.7})
+    
     plt.xticks(rotation=45)
     plt.tight_layout()
     plt.savefig(os.path.join(output_dir, f'{profile}_episodes_by_month.png'), dpi=300, bbox_inches='tight')
@@ -251,10 +309,16 @@ def generate_visualizations(data, profile, output_dir):
         plt.figure(figsize=(12, 6))
         movie_quarters_list = [q for q, count in sorted_movie_quarters]
         movie_counts_list = [count for q, count in sorted_movie_quarters]
-        plt.bar(movie_quarters_list, movie_counts_list)
+        bars = plt.bar(movie_quarters_list, movie_counts_list)
         plt.xlabel('Quarter')
         plt.ylabel('Number of Movies')
         plt.title(f'{profile} - Movies by Quarter')
+        
+        # Add value labels on bars
+        for bar, count in zip(bars, movie_counts_list):
+            plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.1, 
+                    str(count), ha='center', va='bottom')
+        
         plt.xticks(rotation=45)
         plt.tight_layout()
         plt.savefig(os.path.join(output_dir, f'{profile}_movies_by_quarter.png'), dpi=300, bbox_inches='tight')
@@ -262,10 +326,12 @@ def generate_visualizations(data, profile, output_dir):
     
     # 6. Number of movies started by month
     monthly_movies = defaultdict(int)
+    monthly_movie_names = defaultdict(list)
     for item in movies:
         if item['month'] and item['year']:
             month_key = f"{item['year']}-{item['month']:02d}"
             monthly_movies[month_key] += 1
+            monthly_movie_names[month_key].append(item['video_name'])
     
     if monthly_movies:
         sorted_movie_months = sorted(monthly_movies.items())
@@ -276,6 +342,17 @@ def generate_visualizations(data, profile, output_dir):
         plt.xlabel('Month')
         plt.ylabel('Number of Movies')
         plt.title(f'{profile} - Movies by Month')
+        
+        # Add movie names annotations at each point
+        for i, (month, count) in enumerate(sorted_movie_months):
+            if count > 0:
+                movie_list = monthly_movie_names[month][:3]  # Show top 3 movies
+                annotation_text = "\n".join(movie_list)
+                plt.annotate(annotation_text, (i, count), 
+                            xytext=(10, 20), textcoords='offset points',
+                            fontsize=8, ha='left',
+                            bbox={'boxstyle': 'round,pad=0.3', 'facecolor': 'lightcoral', 'alpha': 0.7})
+        
         plt.xticks(rotation=45)
         plt.tight_layout()
         plt.savefig(os.path.join(output_dir, f'{profile}_movies_by_month.png'), dpi=300, bbox_inches='tight')
@@ -288,10 +365,16 @@ def generate_visualizations(data, profile, output_dir):
     plt.figure(figsize=(12, 8))
     dates_list = [date for date, count in top_20_dates]
     date_counts_list = [count for date, count in top_20_dates]
-    plt.barh(range(len(dates_list)), date_counts_list)
+    bars = plt.barh(range(len(dates_list)), date_counts_list)
     plt.yticks(range(len(dates_list)), dates_list)
     plt.xlabel('Number of Videos')
     plt.title(f'{profile} - Top 20 Dates by Videos Watched')
+    
+    # Add value labels on bars
+    for i, (bar, count) in enumerate(zip(bars, date_counts_list)):
+        plt.text(bar.get_width() + 0.3, bar.get_y() + bar.get_height()/2, 
+                str(count), ha='left', va='center')
+    
     plt.tight_layout()
     plt.gca().invert_yaxis()
     plt.savefig(os.path.join(output_dir, f'{profile}_top_20_dates.png'), dpi=300, bbox_inches='tight')
@@ -305,10 +388,16 @@ def generate_visualizations(data, profile, output_dir):
     plt.figure(figsize=(10, 6))
     days_list = [day for day, count in dow_ordered]
     dow_counts_list = [count for day, count in dow_ordered]
-    plt.bar(days_list, dow_counts_list)
+    bars = plt.bar(days_list, dow_counts_list)
     plt.xlabel('Day of Week')
     plt.ylabel('Number of Videos')
     plt.title(f'{profile} - Videos by Day of Week (Overall)')
+    
+    # Add value labels on bars
+    for bar, count in zip(bars, dow_counts_list):
+        plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                str(count), ha='center', va='bottom')
+    
     plt.xticks(rotation=45)
     plt.tight_layout()
     plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_overall.png'), dpi=300, bbox_inches='tight')
@@ -328,33 +417,81 @@ def generate_visualizations(data, profile, output_dir):
         plt.figure(figsize=(10, 6))
         quarter_days = [day for day, count in dow_quarter_ordered]
         quarter_dow_counts = [count for day, count in dow_quarter_ordered]
-        plt.bar(quarter_days, quarter_dow_counts)
+        bars = plt.bar(quarter_days, quarter_dow_counts)
         plt.xlabel('Day of Week')
         plt.ylabel('Number of Videos')
         plt.title(f'{profile} - Videos by Day of Week ({quarter_key})')
+        
+        # Add value labels on bars
+        for bar, count in zip(bars, quarter_dow_counts):
+            if count > 0:
+                plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                        str(count), ha='center', va='bottom')
+        
         plt.xticks(rotation=45)
         plt.tight_layout()
         plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_{quarter_key}.png'), dpi=300, bbox_inches='tight')
         plt.close()
     
     # 10. Alphabetical lists of all videos watched
-    unique_movies = sorted(set([item['video_name'] for item in movies]))
-    unique_shows = sorted(set([item['video_name'] for item in shows]))
+    unique_movies = sorted({item['video_name'] for item in movies})
+    unique_shows = sorted({item['video_name'] for item in shows})
     
-    # Create text files for the lists
-    with open(os.path.join(output_dir, f'{profile}_movies_alphabetical.txt'), 'w', encoding='utf-8') as f:
-        f.write(f"{profile} - Movies (Alphabetical)\n")
-        f.write("=" * 40 + "\n\n")
-        for movie in unique_movies:
-            f.write(f"• {movie}\n")
+    # Create YAML files for the lists
+    with open(os.path.join(output_dir, 'movies.yml'), 'w', encoding='utf-8') as f:
+        yaml.dump(unique_movies, f, default_flow_style=False, allow_unicode=True)
     
-    with open(os.path.join(output_dir, f'{profile}_shows_alphabetical.txt'), 'w', encoding='utf-8') as f:
-        f.write(f"{profile} - Shows (Alphabetical)\n")
-        f.write("=" * 40 + "\n\n")
-        for show in unique_shows:
-            f.write(f"• {show}\n")
+    with open(os.path.join(output_dir, 'shows.yml'), 'w', encoding='utf-8') as f:
+        yaml.dump(unique_shows, f, default_flow_style=False, allow_unicode=True)
     
     print(f"Generated all visualizations for {profile}")
+
+
+def generate_markdown_report(output_dir, profiles):
+    """Generate a comprehensive markdown report of all output files."""
+    report_path = os.path.join(output_dir, 'netflix_viewing_history.md')
+    
+    with open(report_path, 'w', encoding='utf-8') as f:
+        f.write("# Netflix Viewing History Report\n\n")
+        
+        for profile in profiles:
+            profile_dir = os.path.join(output_dir, profile)
+            if not os.path.exists(profile_dir):
+                continue
+                
+            f.write(f"## {profile}\n\n")
+            
+            # List all PNG files for this profile
+            png_files = []
+            yml_files = []
+            
+            for filename in os.listdir(profile_dir):
+                if filename.endswith('.png'):
+                    png_files.append(filename)
+                elif filename.endswith('.yml'):
+                    yml_files.append(filename)
+            
+            png_files.sort()
+            yml_files.sort()
+            
+            # Charts section
+            if png_files:
+                f.write("### Charts\n\n")
+                for png_file in png_files:
+                    # Extract description from filename
+                    description = png_file.replace(f'{profile}_', '').replace('.png', '').replace('_', ' ').title()
+                    f.write(f"- {description}: `{png_file}`\n")
+                f.write("\n")
+            
+            # Video Lists section
+            if yml_files:
+                f.write("### Video Lists\n\n")
+                for yml_file in yml_files:
+                    description = yml_file.replace('.yml', '').title()
+                    f.write(f"- {description}: `{yml_file}`\n")
+                f.write("\n")
+    
+    print(f"Generated markdown report: {report_path}")
 
 
 def main():
@@ -365,6 +502,11 @@ def main():
     if not os.path.exists(input_dir):
         print(f"Error: Input directory '{input_dir}' does not exist.")
         exit(1)
+    
+    # Load special shows configuration
+    special_shows = load_special_shows()
+    if special_shows:
+        print(f"Loaded {len(special_shows)} special shows from shows.yml")
     
     # Create output directory if it doesn't exist
     os.makedirs(output_dir, exist_ok=True)
@@ -378,10 +520,18 @@ def main():
     
     print(f"Found {len(csv_files)} CSV file(s) to process")
     
-    # Process each CSV file
+    # Process each CSV file and collect profile names
+    profiles = []
     for csv_file in csv_files:
         csv_path = os.path.join(input_dir, csv_file)
-        process_csv_file(csv_path, output_dir)
+        profile = extract_profile_from_filename(csv_file)
+        if profile:
+            profiles.append(profile)
+            process_csv_file(csv_path, output_dir, special_shows)
+    
+    # Generate markdown report
+    if profiles:
+        generate_markdown_report(output_dir, profiles)
     
     print("All files processed successfully!")
 

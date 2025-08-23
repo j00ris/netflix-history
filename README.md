@@ -14,6 +14,8 @@ This Python script analyzes Netflix viewing history CSV files and generates comp
    NetflixViewingHistory-<profile>-<additional-info>.csv
    ```
 
+3. Optionally, create a `shows.yml` file in the root directory listing shows that don't follow the usual title format (fewer colons).
+
 ## Usage
 
 Run the script:
@@ -27,15 +29,17 @@ The script will create a subdirectory for each profile in the `output/` director
 
 ### Data Files
 - **JSON file**: Intermediate processed data with all extracted and transformed fields
-- **Alphabetical lists**: Text files listing all movies and shows watched
+- **YAML files**: `movies.yml` and `shows.yml` with alphabetical lists of all content watched
+- **Markdown report**: `netflix_viewing_history.md` summarizing all generated files
 
 ### Visualizations (PNG charts)
+Enhanced charts with value labels on bars and video names on line chart points:
 - Top 20 shows by episodes watched (overall)
-- Top shows by episodes (separate file for each quarter)
+- Top shows by episodes (separate file for each quarter)  
 - Show episodes by quarter
-- Show episodes by month
+- Show episodes by month (with top shows annotated at each point)
 - Movies by quarter
-- Movies by month
+- Movies by month (with movie names annotated at each point)
 - Top 20 dates by videos watched
 - Videos by day of week (overall)
 - Videos by day of week (separate file for each quarter)
@@ -53,11 +57,27 @@ The script extracts and transforms the following fields from the Netflix CSV dat
 - **Year/Month/Day**: Extracted date components
 - **Day of Week**: Day name (Monday, Tuesday, etc.)
 
+### Special Shows Configuration
+
+For shows that don't follow the standard format (fewer colons in title), create a `shows.yml` file:
+
+```yaml
+- My Perfect Landing
+- Odd Squad
+- Power Rangers Cosmic Fury
+- Sam & Cat
+- Sonic Boom
+- Sonic X
+- The New Adventures of Lucky Luke
+- Zak Storm
+```
+
 ## Requirements
 
 - Python 3.6+
 - matplotlib
 - pandas
+- PyYAML
 
 ## File Structure
 
@@ -66,11 +86,22 @@ The script extracts and transforms the following fields from the Netflix CSV dat
 ├── output/                         # Generated reports and charts
 │   ├── Profile1/
 │   │   ├── *.json                 # Processed data
-│   │   ├── *.png                  # Visualizations
-│   │   └── *_alphabetical.txt     # Lists of content
-│   └── Profile2/
-│       └── ...
+│   │   ├── *.png                  # Enhanced visualizations
+│   │   ├── movies.yml             # Movies list
+│   │   └── shows.yml              # Shows list
+│   ├── Profile2/
+│   │   └── ...
+│   └── netflix_viewing_history.md # Comprehensive report
+├── shows.yml                      # Special shows configuration (optional)
 ├── netflix_analyzer.py            # Main script
 ├── requirements.txt               # Python dependencies
 └── README.md                      # This file
 ```
+
+## Version 2 Enhancements
+
+- **Special shows handling**: Reads `shows.yml` configuration for shows with non-standard formats
+- **Enhanced visualizations**: Value labels on all bar charts
+- **Annotated line charts**: Video names displayed at each data point
+- **YAML output**: Replaced text files with structured YAML files
+- **Comprehensive reporting**: Auto-generated markdown report of all outputs
