@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""
+Netflix Viewing History Analyzer
+
+This script processes Netflix viewing history CSV files from the input directory,
+extracts viewing data, transforms it, and generates various visualizations.
+"""
+
+import os
+import csv
+import json
+import re
+from datetime import datetime
+from collections import defaultdict, Counter
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+import pandas as pd
+from pathlib import Path
+import calendar
+
+
+def extract_profile_from_filename(filename):
+    """Extract profile name from Netflix CSV filename."""
+    # Pattern: NetflixViewingHistory-<profile>-<...>.csv
+    parts = filename.split('-')
+    if len(parts) >= 2 and parts[0] == 'NetflixViewingHistory':
+        return parts[1]
+    return None
+
+
+def parse_title(title):
+    """Parse title into video_type, video_name, show_season, show_episode."""
+    # Split on first ':' and last ':' to identify show vs movie
+    colons = [i for i, char in enumerate(title) if char == ':']
+    
+    if len(colons) < 2:
+        # This is likely a movie (no season/episode info)
+        return {
+            'video_type': 'movie',
+            'video_name': title.strip(),
+            'show_season': None,
+            'show_episode': None
+        }
+    
+    # This is likely a show with season and episode info
+    first_colon = colons[0]
+    last_colon = colons[-1]
+    
+    video_name = title[:first_colon].strip()
+    season_part = title[first_colon + 1:last_colon].strip()
+    episode_part = title[last_colon + 1:].strip()
+    
+    # Extract season information
+    season_match = re.search(r'Season (\d+)', season_part, re.IGNORECASE)
+    show_season = season_match.group(1) if season_match else season_part
+    
+    return {
+        'video_type': 'show',
+        'video_name': video_name,
+        'show_season': show_season,
+        'show_episode': episode_part
+    }
+
+
+def parse_date(date_str):
+    """Parse date from MM/DD/YY format to YYYY-MM-DD and extract components."""
+    try:
+        # Handle MM/DD/YY format
+        dt = datetime.strptime(date_str, '%m/%d/%y')
+        
+        # Convert 2-digit year to 4-digit year (assuming 20xx for years 00-99)
+        if dt.year < 2000:
+            dt = dt.replace(year=dt.year + 2000)
+        
+        return {
+            'start_date': dt.strftime('%Y-%m-%d'),
+            'year': dt.year,
+            'month': dt.month,
+            'day': dt.day,
+            'day_of_week': dt.strftime('%A')
+        }
+    except ValueError:
+        print(f"Warning: Could not parse date '{date_str}'")
+        return {
+            'start_date': date_str,
+            'year': None,
+            'month': None,
+            'day': None,
+            'day_of_week': None
+        }
+
+
+def get_quarter(month):
+    """Get quarter from month number."""
+    if month in [1, 2, 3]:
+        return 'Q1'
+    elif month in [4, 5, 6]:
+        return 'Q2'
+    elif month in [7, 8, 9]:
+        return 'Q3'
+    elif month in [10, 11, 12]:
+        return 'Q4'
+    return None
+
+
+def process_csv_file(csv_path, output_dir):
+    """Process a single CSV file and generate all outputs."""
+    filename = os.path.basename(csv_path)
+    profile = extract_profile_from_filename(filename)
+    
+    if not profile:
+        print(f"Warning: Could not extract profile from filename '{filename}'")
+        return
+    
+    # Create profile subdirectory
+    profile_dir = os.path.join(output_dir, profile)
+    if os.path.exists(profile_dir):
+        print(f"Error: Directory '{profile_dir}' already exists. Exiting.")
+        exit(1)
+    
+    os.makedirs(profile_dir, exist_ok=True)
+    print(f"Processing profile: {profile}")
+    
+    # Read and process CSV data
+    processed_data = []
+    with open(csv_path, 'r', encoding='utf-8') as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            title_info = parse_title(row['Title'])
+            date_info = parse_date(row['Date'])
+            
+            processed_row = {
+                'title': row['Title'],
+                **title_info,
+                **date_info
+            }
+            processed_data.append(processed_row)
+    
+    # Write intermediate JSON
+    json_filename = filename.replace('.csv', '.json')
+    json_path = os.path.join(profile_dir, json_filename)
+    with open(json_path, 'w', encoding='utf-8') as f:
+        json.dump(processed_data, f, indent=2, ensure_ascii=False)
+    
+    print(f"Written intermediate JSON: {json_path}")
+    
+    # Generate visualizations
+    generate_visualizations(processed_data, profile, profile_dir)
+
+
+def generate_visualizations(data, profile, output_dir):
+    """Generate all required visualizations."""
+    print(f"Generating visualizations for {profile}...")
+    
+    # Filter data by type
+    shows = [item for item in data if item['video_type'] == 'show']
+    movies = [item for item in data if item['video_type'] == 'movie']
+    
+    # 1. Number of show episodes started by show, overall top 20
+    show_counts = Counter([item['video_name'] for item in shows])
+    top_20_shows = show_counts.most_common(20)
+    
+    plt.figure(figsize=(12, 8))
+    shows_names = [name for name, count in top_20_shows]
+    shows_counts = [count for name, count in top_20_shows]
+    plt.barh(range(len(shows_names)), shows_counts)
+    plt.yticks(range(len(shows_names)), shows_names)
+    plt.xlabel('Number of Episodes')
+    plt.title(f'{profile} - Top 20 Shows by Episodes Watched')
+    plt.tight_layout()
+    plt.gca().invert_yaxis()
+    plt.savefig(os.path.join(output_dir, f'{profile}_top_20_shows_overall.png'), dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    # 2. Number of show episodes by show, separate file for each quarter
+    quarters = defaultdict(lambda: defaultdict(int))
+    for item in shows:
+        if item['month']:
+            quarter = get_quarter(item['month'])
+            year = item['year']
+            quarter_key = f"{year}-{quarter}"
+            quarters[quarter_key][item['video_name']] += 1
+    
+    for quarter_key, quarter_shows in quarters.items():
+        top_shows_quarter = sorted(quarter_shows.items(), key=lambda x: x[1], reverse=True)[:20]
+        
+        if top_shows_quarter:
+            plt.figure(figsize=(12, 8))
+            quarter_names = [name for name, count in top_shows_quarter]
+            quarter_counts = [count for name, count in top_shows_quarter]
+            plt.barh(range(len(quarter_names)), quarter_counts)
+            plt.yticks(range(len(quarter_names)), quarter_names)
+            plt.xlabel('Number of Episodes')
+            plt.title(f'{profile} - Top Shows by Episodes ({quarter_key})')
+            plt.tight_layout()
+            plt.gca().invert_yaxis()
+            plt.savefig(os.path.join(output_dir, f'{profile}_shows_by_quarter_{quarter_key}.png'), dpi=300, bbox_inches='tight')
+            plt.close()
+    
+    # 3. Number of show episodes (any show) started by quarter
+    quarterly_episodes = defaultdict(int)
+    for item in shows:
+        if item['month'] and item['year']:
+            quarter = get_quarter(item['month'])
+            quarter_key = f"{item['year']}-{quarter}"
+            quarterly_episodes[quarter_key] += 1
+    
+    sorted_quarters = sorted(quarterly_episodes.items())
+    plt.figure(figsize=(12, 6))
+    quarters_list = [q for q, count in sorted_quarters]
+    episodes_list = [count for q, count in sorted_quarters]
+    plt.bar(quarters_list, episodes_list)
+    plt.xlabel('Quarter')
+    plt.ylabel('Number of Episodes')
+    plt.title(f'{profile} - Show Episodes by Quarter')
+    plt.xticks(rotation=45)
+    plt.tight_layout()
+    plt.savefig(os.path.join(output_dir, f'{profile}_episodes_by_quarter.png'), dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    # 4. Number of show episodes (any show) started by month
+    monthly_episodes = defaultdict(int)
+    for item in shows:
+        if item['month'] and item['year']:
+            month_key = f"{item['year']}-{item['month']:02d}"
+            monthly_episodes[month_key] += 1
+    
+    sorted_months = sorted(monthly_episodes.items())
+    plt.figure(figsize=(15, 6))
+    months_list = [m for m, count in sorted_months]
+    episodes_month_list = [count for m, count in sorted_months]
+    plt.plot(months_list, episodes_month_list, marker='o')
+    plt.xlabel('Month')
+    plt.ylabel('Number of Episodes')
+    plt.title(f'{profile} - Show Episodes by Month')
+    plt.xticks(rotation=45)
+    plt.tight_layout()
+    plt.savefig(os.path.join(output_dir, f'{profile}_episodes_by_month.png'), dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    # 5. Number of movies started by quarter
+    quarterly_movies = defaultdict(int)
+    for item in movies:
+        if item['month'] and item['year']:
+            quarter = get_quarter(item['month'])
+            quarter_key = f"{item['year']}-{quarter}"
+            quarterly_movies[quarter_key] += 1
+    
+    if quarterly_movies:
+        sorted_movie_quarters = sorted(quarterly_movies.items())
+        plt.figure(figsize=(12, 6))
+        movie_quarters_list = [q for q, count in sorted_movie_quarters]
+        movie_counts_list = [count for q, count in sorted_movie_quarters]
+        plt.bar(movie_quarters_list, movie_counts_list)
+        plt.xlabel('Quarter')
+        plt.ylabel('Number of Movies')
+        plt.title(f'{profile} - Movies by Quarter')
+        plt.xticks(rotation=45)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_dir, f'{profile}_movies_by_quarter.png'), dpi=300, bbox_inches='tight')
+        plt.close()
+    
+    # 6. Number of movies started by month
+    monthly_movies = defaultdict(int)
+    for item in movies:
+        if item['month'] and item['year']:
+            month_key = f"{item['year']}-{item['month']:02d}"
+            monthly_movies[month_key] += 1
+    
+    if monthly_movies:
+        sorted_movie_months = sorted(monthly_movies.items())
+        plt.figure(figsize=(15, 6))
+        movie_months_list = [m for m, count in sorted_movie_months]
+        movie_month_counts = [count for m, count in sorted_movie_months]
+        plt.plot(movie_months_list, movie_month_counts, marker='o', color='red')
+        plt.xlabel('Month')
+        plt.ylabel('Number of Movies')
+        plt.title(f'{profile} - Movies by Month')
+        plt.xticks(rotation=45)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_dir, f'{profile}_movies_by_month.png'), dpi=300, bbox_inches='tight')
+        plt.close()
+    
+    # 7. Number of videos started by date, overall top 20
+    date_counts = Counter([item['start_date'] for item in data if item['start_date']])
+    top_20_dates = date_counts.most_common(20)
+    
+    plt.figure(figsize=(12, 8))
+    dates_list = [date for date, count in top_20_dates]
+    date_counts_list = [count for date, count in top_20_dates]
+    plt.barh(range(len(dates_list)), date_counts_list)
+    plt.yticks(range(len(dates_list)), dates_list)
+    plt.xlabel('Number of Videos')
+    plt.title(f'{profile} - Top 20 Dates by Videos Watched')
+    plt.tight_layout()
+    plt.gca().invert_yaxis()
+    plt.savefig(os.path.join(output_dir, f'{profile}_top_20_dates.png'), dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    # 8. Number of videos started by day of week, overall
+    dow_counts = Counter([item['day_of_week'] for item in data if item['day_of_week']])
+    days_order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+    dow_ordered = [(day, dow_counts.get(day, 0)) for day in days_order]
+    
+    plt.figure(figsize=(10, 6))
+    days_list = [day for day, count in dow_ordered]
+    dow_counts_list = [count for day, count in dow_ordered]
+    plt.bar(days_list, dow_counts_list)
+    plt.xlabel('Day of Week')
+    plt.ylabel('Number of Videos')
+    plt.title(f'{profile} - Videos by Day of Week (Overall)')
+    plt.xticks(rotation=45)
+    plt.tight_layout()
+    plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_overall.png'), dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    # 9. Number of videos started by day of week, separate file for each quarter
+    quarterly_dow = defaultdict(lambda: defaultdict(int))
+    for item in data:
+        if item['month'] and item['year'] and item['day_of_week']:
+            quarter = get_quarter(item['month'])
+            quarter_key = f"{item['year']}-{quarter}"
+            quarterly_dow[quarter_key][item['day_of_week']] += 1
+    
+    for quarter_key, quarter_dow_data in quarterly_dow.items():
+        dow_quarter_ordered = [(day, quarter_dow_data.get(day, 0)) for day in days_order]
+        
+        plt.figure(figsize=(10, 6))
+        quarter_days = [day for day, count in dow_quarter_ordered]
+        quarter_dow_counts = [count for day, count in dow_quarter_ordered]
+        plt.bar(quarter_days, quarter_dow_counts)
+        plt.xlabel('Day of Week')
+        plt.ylabel('Number of Videos')
+        plt.title(f'{profile} - Videos by Day of Week ({quarter_key})')
+        plt.xticks(rotation=45)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_{quarter_key}.png'), dpi=300, bbox_inches='tight')
+        plt.close()
+    
+    # 10. Alphabetical lists of all videos watched
+    unique_movies = sorted(set([item['video_name'] for item in movies]))
+    unique_shows = sorted(set([item['video_name'] for item in shows]))
+    
+    # Create text files for the lists
+    with open(os.path.join(output_dir, f'{profile}_movies_alphabetical.txt'), 'w', encoding='utf-8') as f:
+        f.write(f"{profile} - Movies (Alphabetical)\n")
+        f.write("=" * 40 + "\n\n")
+        for movie in unique_movies:
+            f.write(f"• {movie}\n")
+    
+    with open(os.path.join(output_dir, f'{profile}_shows_alphabetical.txt'), 'w', encoding='utf-8') as f:
+        f.write(f"{profile} - Shows (Alphabetical)\n")
+        f.write("=" * 40 + "\n\n")
+        for show in unique_shows:
+            f.write(f"• {show}\n")
+    
+    print(f"Generated all visualizations for {profile}")
+
+
+def main():
+    """Main function to process all CSV files in the input directory."""
+    input_dir = 'input'
+    output_dir = 'output'
+    
+    if not os.path.exists(input_dir):
+        print(f"Error: Input directory '{input_dir}' does not exist.")
+        exit(1)
+    
+    # Create output directory if it doesn't exist
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Find all CSV files in input directory
+    csv_files = [f for f in os.listdir(input_dir) if f.endswith('.csv')]
+    
+    if not csv_files:
+        print(f"No CSV files found in '{input_dir}' directory.")
+        exit(1)
+    
+    print(f"Found {len(csv_files)} CSV file(s) to process")
+    
+    # Process each CSV file
+    for csv_file in csv_files:
+        csv_path = os.path.join(input_dir, csv_file)
+        process_csv_file(csv_path, output_dir)
+    
+    print("All files processed successfully!")
+
+
+if __name__ == "__main__":
+    main()
