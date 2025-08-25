@@ -1,6 +1,6 @@
 # Netflix Viewing History Analyzer
 
-This Python script analyzes Netflix viewing history CSV files and generates comprehensive visualizations and reports.
+This Python script parses Netflix viewing history CSV files and generates visualizations and reports.
 
 ## Setup
 
@@ -11,10 +11,11 @@ This Python script analyzes Netflix viewing history CSV files and generates comp
 
 2. Place your Netflix viewing history CSV files in the `input/` directory. The files should be named in the format:
    ```
-   NetflixViewingHistory-<profile>-<additional-info>.csv
+   NetflixViewingHistory-<profile>-<additional info>.csv
    ```
+   On Windows, they can be found in the Netflix app > Manage Profiles > (Select profile) > Viewing activity > Download all
 
-3. Optionally, create a `shows.yml` file in the root directory listing shows that don't follow the usual title format (fewer colons).
+3. Optionally, create a `shows.yml` file in the root directory listing shows that don't follow the usual title format (fewer colons), and cannot be automatically recognized as shows.
 
 ## Usage
 
@@ -59,7 +60,7 @@ The script extracts and transforms the following fields from the Netflix CSV dat
 
 ### Special Shows Configuration
 
-For shows that don't follow the standard format (fewer colons in title), create a `shows.yml` file:
+For shows that don't follow the standard format (fewer colons in title), create a `shows.yml` file. For example:
 
 ```yaml
 - My Perfect Landing
@@ -97,17 +98,3 @@ For shows that don't follow the standard format (fewer colons in title), create 
 ├── requirements.txt               # Python dependencies
 └── README.md                      # This file
 ```
-
-## Version 2 Enhancements
-
-- **Special shows handling**: Reads `shows.yml` configuration for shows with non-standard formats
-- **Enhanced visualizations**: Value labels on all bar charts
-- **Annotated line charts**: Video names displayed at each data point
-- **YAML output**: Replaced text files with structured YAML files
-- **Comprehensive reporting**: Auto-generated markdown report of all outputs
-
-## Version 2.1 Enhancements
-
-- **Profile-specific YAML files**: Movies and shows lists now named `<profile>_movies.yml` and `<profile>_shows.yml`
-- **HTML reports per profile**: Rich HTML reports (`<profile>_netflix_viewing_history.htm`) with embedded charts and Netflix-themed styling
-- **Year-separated monthly charts**: Monthly line charts split into separate files by year for better readability

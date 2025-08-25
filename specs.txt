@@ -13,7 +13,7 @@
   - Number of videos started by date, overall top 20
   - Number of videos started by day_of_week, overall
   - Number of videos started by day_of_week, separate file for each quarter
-- Write a README.md and a requirements.txt
+  - 2 alphabetical lists of all videos watched, 1 for movies and 1 for shows
 
 # Version 2
 - Read in the shows.yml config file which shows don't follow the usual format in the csv files (fewer ': '). For those shows, use video_name as show_season as well.
@@ -27,6 +27,13 @@
 - Write a <profile>_netflix_viewing_history.htm file per profile, presenting (rendering) all the other output files (except for the .json), separating the data using titles but no paragraphs of text (replacing the 'netflix_viewing_history.md' files from version 1)
 - Split the monthly line charts into separate files by year
 
-# Version 2.2
-- Render the yaml lists in the htm files instead of linking to them
+# Version 3
+- Render the yaml lists at the end of the htm files instead of linking to them
+- For yearly line charts by month, print all months of the year, including months where the value is zero
 - Ensure that the lists of video_names on the line charts never overlap, e.g. by moving some of them higher up
+- Search the input directory for any ics files, and if present, load all periods (VEVENT with a DTSTART and a DTEND) from them as vacation periods
+  - Add 2 additional 'Videos by Day of Week' charts for every year, after the charts by quarter in the htm file: 1 for all school days and one for all vacation days
+  - Add 2 additional 'Videos by Day of Week' charts, after the '(Overall)' chart: 1 for all school days and one for all vacation days
+  - Add a line chart showing the value with each point, before the 'Video Lists' section, with all quarters on the Y axis, and 2 lines for the average number of videos started per week: 1 for all school weeks and one for all vacation weeks
+  - Add a line chart showing the value with each point, before the 'Video Lists' section, with all years on the Y axis, and 2 lines for the average number of videos started per week: 1 for all school weeks and one for all vacation weeks
+  - In the 'Top 20 Dates by Videos watched' chart, use 1 color for vacation days (more time for watching), another color for Wed-Fri-Sat-Sun in school weeks (watching ok), and a third color for Mon-Tue-Thu in school weeks (watching may not be allowed)
