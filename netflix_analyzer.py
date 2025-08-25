@@ -675,7 +675,7 @@ def generate_visualizations(data, profile, output_dir, vacation_periods):
             if school_type == 'vacation':
                 colors.append('#4CAF50')  # Green for vacation days (more time for watching)
             elif school_type == 'school_ok':
-                colors.append('#FFEB3B')  # Yellow for Wed-Fri-Sat-Sun in school weeks (watching OK)
+                colors.append('#FF9800')  # Orange for Wed-Fri-Sat-Sun in school weeks (watching OK)
             else:  # school_restricted
                 colors.append('#F44336')  # Red for Mon-Tue-Thu in school weeks (watching may not be allowed)
         except ValueError:
@@ -698,7 +698,7 @@ def generate_visualizations(data, profile, output_dir, vacation_periods):
     # Add legend
     import matplotlib.patches as mpatches
     vacation_patch = mpatches.Patch(color='#4CAF50', label='Vacation days')
-    school_ok_patch = mpatches.Patch(color='#FFEB3B', label='School days (Wed-Fri-Sat-Sun)')
+    school_ok_patch = mpatches.Patch(color='#FF9800', label='School days (Wed-Fri-Sat-Sun)')
     school_restricted_patch = mpatches.Patch(color='#F44336', label='School days (Mon-Tue-Thu)')
     plt.legend(handles=[vacation_patch, school_ok_patch, school_restricted_patch], 
                loc='lower right', fontsize=9)
@@ -754,7 +754,16 @@ def generate_visualizations(data, profile, output_dir, vacation_periods):
         plt.figure(figsize=(10, 6))
         school_days_list = [day for day, count in school_dow_ordered]
         school_dow_counts_list = [count for day, count in school_dow_ordered]
-        bars = plt.bar(school_days_list, school_dow_counts_list, color='#F44336')
+        
+        # Use different colors for different types of school days
+        bar_colors = []
+        for day in school_days_list:
+            if day in ['Wednesday', 'Friday', 'Saturday', 'Sunday']:
+                bar_colors.append('#FF9800')  # Orange for Wed-Fri-Sat-Sun (watching OK)
+            else:
+                bar_colors.append('#F44336')  # Red for Mon-Tue-Thu (watching restricted)
+        
+        bars = plt.bar(school_days_list, school_dow_counts_list, color=bar_colors)
         plt.xlabel('Day of Week')
         plt.ylabel('Number of Videos')
         plt.title(f'{profile} - Videos by Day of Week (School Days Overall)')
@@ -800,51 +809,58 @@ def generate_visualizations(data, profile, output_dir, vacation_periods):
         plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_vacation_overall.png'), dpi=300, bbox_inches='tight')
         plt.close()
     
-    # 9. Number of videos started by day of week, merged quarterly chart
+    # 9. Number of videos started by day of week, quarterly charts by year
     quarterly_dow = defaultdict(lambda: defaultdict(int))
+    yearly_quarters = defaultdict(list)
+    
     for item in data:
         if item['month'] and item['year'] and item['day_of_week']:
             quarter = get_quarter(item['month'])
             quarter_key = f"{item['year']}-{quarter}"
             quarterly_dow[quarter_key][item['day_of_week']] += 1
+            if quarter_key not in yearly_quarters[item['year']]:
+                yearly_quarters[item['year']].append(quarter_key)
     
-    # Create merged quarterly chart grouped by day
-    if quarterly_dow:
-        import numpy as np
-        
-        sorted_quarters = sorted(quarterly_dow.keys())
-        x = np.arange(len(days_order))
-        width = 0.15  # Width of bars
-        
-        plt.figure(figsize=(14, 8))
-        
-        # Create bars for each quarter
-        for i, quarter_key in enumerate(sorted_quarters):
-            quarter_data = [quarterly_dow[quarter_key].get(day, 0) for day in days_order]
-            bars = plt.bar(x + i * width, quarter_data, width, label=quarter_key, alpha=0.8)
+    # Create separate quarterly charts for each year
+    for year in sorted(yearly_quarters.keys()):
+        year_quarters = sorted(yearly_quarters[year])
+        if year_quarters:
+            import numpy as np
             
-            # Add value labels on bars
-            for bar, count in zip(bars, quarter_data):
-                if count > 0:
-                    plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
-                            str(count), ha='center', va='bottom', fontsize=8)
-                else:
-                    # Add zero labels when there's no bar
-                    plt.text(bar.get_x() + bar.get_width()/2, 0.1, 
-                            '0', ha='center', va='bottom', fontsize=8, alpha=0.7)
-        
-        plt.xlabel('Day of Week')
-        plt.ylabel('Number of Videos')
-        plt.title(f'{profile} - Videos by Day of Week (Quarterly Comparison)')
-        plt.xticks(x + width * (len(sorted_quarters) - 1) / 2, days_order)
-        plt.legend()
-        plt.tight_layout()
-        plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_quarterly_merged.png'), dpi=300, bbox_inches='tight')
-        plt.close()
+            x = np.arange(len(days_order))
+            width = 0.2  # Width of bars (wider since fewer quarters per chart)
+            
+            plt.figure(figsize=(12, 8))
+            
+            # Create bars for each quarter in this year
+            for i, quarter_key in enumerate(year_quarters):
+                quarter_data = [quarterly_dow[quarter_key].get(day, 0) for day in days_order]
+                bars = plt.bar(x + i * width, quarter_data, width, label=quarter_key, alpha=0.8)
+                
+                # Add value labels on bars
+                for bar, count in zip(bars, quarter_data):
+                    if count > 0:
+                        plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                                str(count), ha='center', va='bottom', fontsize=8)
+                    else:
+                        # Add zero labels when there's no bar
+                        plt.text(bar.get_x() + bar.get_width()/2, 0.1, 
+                                '0', ha='center', va='bottom', fontsize=8, alpha=0.7)
+            
+            plt.xlabel('Day of Week')
+            plt.ylabel('Number of Videos')
+            plt.title(f'{profile} - Videos by Day of Week (Quarterly {year})')
+            plt.xticks(x + width * (len(year_quarters) - 1) / 2, days_order)
+            plt.legend()
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_quarterly_{year}.png'), dpi=300, bbox_inches='tight')
+            plt.close()
     
-    # Add quarterly school/vacation day of week charts (merged)
+    # Add quarterly school/vacation day of week charts (by year)
     quarterly_school_dow = defaultdict(lambda: defaultdict(int))
     quarterly_vacation_dow = defaultdict(lambda: defaultdict(int))
+    yearly_school_quarters = defaultdict(list)
+    yearly_vacation_quarters = defaultdict(list)
     
     for item in data:
         if item['year'] and item['month'] and item['day_of_week'] and item['start_date']:
@@ -854,89 +870,95 @@ def generate_visualizations(data, profile, output_dir, vacation_periods):
             
             if is_vacation_day(item['start_date'], vacation_periods):
                 quarterly_vacation_dow[quarter_key][dow] += 1
+                if quarter_key not in yearly_vacation_quarters[item['year']]:
+                    yearly_vacation_quarters[item['year']].append(quarter_key)
             else:
                 quarterly_school_dow[quarter_key][dow] += 1
+                if quarter_key not in yearly_school_quarters[item['year']]:
+                    yearly_school_quarters[item['year']].append(quarter_key)
     
-    # Generate merged quarterly school days chart
-    if quarterly_school_dow:
-        import numpy as np
-        
-        sorted_quarters_school = sorted(quarterly_school_dow.keys())
-        x = np.arange(len(days_order))
-        width = 0.15  # Width of bars
-        
-        plt.figure(figsize=(14, 8))
-        
-        # Create bars for each quarter (school days)
-        for i, quarter_key in enumerate(sorted_quarters_school):
-            quarter_data = [quarterly_school_dow[quarter_key].get(day, 0) for day in days_order]
+    # Generate quarterly school days charts by year
+    for year in sorted(yearly_school_quarters.keys()):
+        year_quarters = sorted(yearly_school_quarters[year])
+        if year_quarters:
+            import numpy as np
             
-            # Use different colors for different types of school days
-            bar_colors = []
-            for day in days_order:
-                if day in ['Wednesday', 'Friday', 'Saturday', 'Sunday']:
-                    bar_colors.append('#FFEB3B')  # Yellow for Wed-Fri-Sat-Sun (watching OK)
-                else:
-                    bar_colors.append('#F44336')  # Red for Mon-Tue-Thu (watching restricted)
+            x = np.arange(len(days_order))
+            width = 0.2  # Width of bars
             
-            bars = plt.bar(x + i * width, quarter_data, width, label=quarter_key, 
-                          color=bar_colors, alpha=0.8)
+            plt.figure(figsize=(12, 8))
             
-            # Add value labels on bars
-            for bar, count in zip(bars, quarter_data):
-                if count > 0:
-                    plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
-                            str(count), ha='center', va='bottom', fontsize=8)
-                else:
-                    # Add zero labels when there's no bar
-                    plt.text(bar.get_x() + bar.get_width()/2, 0.1, 
-                            '0', ha='center', va='bottom', fontsize=8, alpha=0.7)
-        
-        plt.xlabel('Day of Week')
-        plt.ylabel('Number of Videos')
-        plt.title(f'{profile} - Videos by Day of Week (School Days - Quarterly Comparison)')
-        plt.xticks(x + width * (len(sorted_quarters_school) - 1) / 2, days_order)
-        plt.legend()
-        plt.tight_layout()
-        plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_school_quarterly_merged.png'), dpi=300, bbox_inches='tight')
-        plt.close()
+            # Create bars for each quarter (school days)
+            for i, quarter_key in enumerate(year_quarters):
+                quarter_data = [quarterly_school_dow[quarter_key].get(day, 0) for day in days_order]
+                
+                # Use different colors for different types of school days
+                bar_colors = []
+                for day in days_order:
+                    if day in ['Wednesday', 'Friday', 'Saturday', 'Sunday']:
+                        bar_colors.append('#FF9800')  # Orange for Wed-Fri-Sat-Sun (watching OK)
+                    else:
+                        bar_colors.append('#F44336')  # Red for Mon-Tue-Thu (watching restricted)
+                
+                bars = plt.bar(x + i * width, quarter_data, width, label=quarter_key, 
+                              color=bar_colors, alpha=0.8)
+                
+                # Add value labels on bars
+                for bar, count in zip(bars, quarter_data):
+                    if count > 0:
+                        plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                                str(count), ha='center', va='bottom', fontsize=8)
+                    else:
+                        # Add zero labels when there's no bar
+                        plt.text(bar.get_x() + bar.get_width()/2, 0.1, 
+                                '0', ha='center', va='bottom', fontsize=8, alpha=0.7)
+            
+            plt.xlabel('Day of Week')
+            plt.ylabel('Number of Videos')
+            plt.title(f'{profile} - Videos by Day of Week (School Days - Quarterly {year})')
+            plt.xticks(x + width * (len(year_quarters) - 1) / 2, days_order)
+            plt.legend()
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_school_quarterly_{year}.png'), dpi=300, bbox_inches='tight')
+            plt.close()
     
-    # Generate merged quarterly vacation days chart
-    if quarterly_vacation_dow:
-        import numpy as np
-        
-        sorted_quarters_vacation = sorted(quarterly_vacation_dow.keys())
-        x = np.arange(len(days_order))
-        width = 0.15  # Width of bars
-        
-        plt.figure(figsize=(14, 8))
-        
-        # Create bars for each quarter (vacation days)
-        for i, quarter_key in enumerate(sorted_quarters_vacation):
-            quarter_data = [quarterly_vacation_dow[quarter_key].get(day, 0) for day in days_order]
-            bars = plt.bar(x + i * width, quarter_data, width, label=quarter_key, 
-                          color='#4CAF50', alpha=0.8)  # Green for vacation days
+    # Generate quarterly vacation days charts by year
+    for year in sorted(yearly_vacation_quarters.keys()):
+        year_quarters = sorted(yearly_vacation_quarters[year])
+        if year_quarters:
+            import numpy as np
             
-            # Add value labels on bars
-            for bar, count in zip(bars, quarter_data):
-                if count > 0:
-                    plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
-                            str(count), ha='center', va='bottom', fontsize=8)
-                else:
-                    # Add zero labels when there's no bar
-                    plt.text(bar.get_x() + bar.get_width()/2, 0.1, 
-                            '0', ha='center', va='bottom', fontsize=8, alpha=0.7)
-        
-        plt.xlabel('Day of Week')
-        plt.ylabel('Number of Videos')
-        plt.title(f'{profile} - Videos by Day of Week (Vacation Days - Quarterly Comparison)')
-        plt.xticks(x + width * (len(sorted_quarters_vacation) - 1) / 2, days_order)
-        plt.legend()
-        plt.tight_layout()
-        plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_vacation_quarterly_merged.png'), dpi=300, bbox_inches='tight')
-        plt.close()
+            x = np.arange(len(days_order))
+            width = 0.2  # Width of bars
+            
+            plt.figure(figsize=(12, 8))
+            
+            # Create bars for each quarter (vacation days)
+            for i, quarter_key in enumerate(year_quarters):
+                quarter_data = [quarterly_vacation_dow[quarter_key].get(day, 0) for day in days_order]
+                bars = plt.bar(x + i * width, quarter_data, width, label=quarter_key, 
+                              color='#4CAF50', alpha=0.8)  # Green for vacation days
+                
+                # Add value labels on bars
+                for bar, count in zip(bars, quarter_data):
+                    if count > 0:
+                        plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                                str(count), ha='center', va='bottom', fontsize=8)
+                    else:
+                        # Add zero labels when there's no bar
+                        plt.text(bar.get_x() + bar.get_width()/2, 0.1, 
+                                '0', ha='center', va='bottom', fontsize=8, alpha=0.7)
+            
+            plt.xlabel('Day of Week')
+            plt.ylabel('Number of Videos')
+            plt.title(f'{profile} - Videos by Day of Week (Vacation Days - Quarterly {year})')
+            plt.xticks(x + width * (len(year_quarters) - 1) / 2, days_order)
+            plt.legend()
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_vacation_quarterly_{year}.png'), dpi=300, bbox_inches='tight')
+            plt.close()
     
-    # Average videos per week charts (before video lists)
+    # Average videos per week charts (last charts)
     # Calculate weekly averages for school vs vacation periods
     
     # Group data by quarters and years for weekly analysis
@@ -1000,7 +1022,7 @@ def generate_visualizations(data, profile, output_dir, vacation_periods):
         
         plt.xlabel('Quarter')
         plt.ylabel('Average Videos per Week')
-        plt.title(f'{profile} - Average Videos per Week by Quarter (School vs Vacation)')
+        plt.title(f'{profile} - Videos per Week Quarterly Avg (School vs Vacation)')
         plt.xticks(x_pos, quarter_labels, rotation=45)
         plt.legend()
         plt.grid(True, alpha=0.3)
@@ -1041,7 +1063,7 @@ def generate_visualizations(data, profile, output_dir, vacation_periods):
         
         plt.xlabel('Year')
         plt.ylabel('Average Videos per Week')
-        plt.title(f'{profile} - Average Videos per Week by Year (School vs Vacation)')
+        plt.title(f'{profile} - Videos per Week Yearly Avg (School vs Vacation)')
         plt.xticks(x_pos, year_labels)
         plt.legend()
         plt.grid(True, alpha=0.3)

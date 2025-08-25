@@ -53,4 +53,6 @@
 
 # Version 3.2
 - Split the merged charts into separate files by year, and replace the word 'Merged' by the year
-- Move 'Avg Videos Per Week Quarterly' and 'Avg Videos Per Week Yearly' down, to be the last charts on the htm page
+- Replace the yellow in the bar charts by orange
+- Apply the orange to Wed-Fri-Sat-Sun in 'Videos By Day School Overall'
+- Keep the exact colors consistent across charts. E.g. don't use lighter verions of green.

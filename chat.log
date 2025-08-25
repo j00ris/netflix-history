@@ -1,4 +1,4 @@
-# Cursor, claude-4-sonnet, MAX, Keep All, no rules, no guidelines for UI design
+# Cursor, Agent, claude-4-sonnet, MAX, Keep All, no rules, no guidelines for UI design
 Create the files that implement specs.txt, so they can be used to parse the 2 example files in the input directory
 Implement the changes described in version 2 of specs.txt
 Implement the changes described in version 2.1 of specs.txt

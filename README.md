@@ -2,26 +2,10 @@
 
 This Python script parses Netflix viewing history CSV files and generates visualizations and reports.
 
-## Setup
-
-1. Install required dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-2. Place your Netflix viewing history CSV files in the `input/` directory. The files should be named in the format:
-   ```
-   NetflixViewingHistory-<profile>-<additional info>.csv
-   ```
-   On Windows, they can be found in the Netflix app > Manage Profiles > (Select profile) > Viewing activity > Download all
-
-3. Optionally, place ICS calendar files in the `input/` directory to automatically detect vacation periods. The script will parse VEVENT entries with DTSTART and DTEND dates to identify vacation days for enhanced analysis.
-
-4. Optionally, update the `shows.yml` file in the root directory listing shows that don't follow the usual title format (fewer colons), and cannot be automatically recognized as shows.
-
 ## Usage
 
 Run the script:
+
 ```bash
 python netflix_analyzer.py
 ```
@@ -30,39 +14,53 @@ python netflix_analyzer.py
 
 The script will create a subdirectory for each profile in the `output/` directory containing:
 
-### Data Files
+### Visualizations (PNG charts)
+
+Enhanced charts with value labels on bars and video names on line chart points:
+
+- Show episodes by month (with shows annotated at each point), split by year
+- Movies by month (with movies annotated at each point), split by year
+- Top 20 shows by episodes watched
+- Top 20 dates by videos watched
+- Average videos per week (quarterly)
+- Videos by day of week (quarterly)
+- ...
+
+For example:
+
+![Top 20 Dates by Videos Watched](example_top_20_dates.png)
+
+![Videos by Day of Week (Quarterly 2024)](example_videos_by_day_quarterly_2024.png)
+
+### Data files
+
+- **HTML report**: `<profile>_netflix_viewing_history.htm` with embedded charts
 - **JSON file**: Intermediate processed data with all extracted and transformed fields
 - **YAML files**: `<profile>_movies.yml` and `<profile>_shows.yml` with alphabetical lists of all content watched
-- **HTML report**: `<profile>_netflix_viewing_history.htm` - Rich interactive report with embedded charts and Netflix styling
 
-### Visualizations (PNG charts)
-Enhanced charts with value labels on bars and video names on line chart points:
-- Top 20 shows by episodes watched (overall)
-- Top shows by episodes (separate file for each quarter)  
-- Show episodes by quarter
-- Show episodes by month (with top shows annotated at each point) - **split by year**
-- Movies by quarter
-- Movies by month (with movie names annotated at each point) - **split by year**
-- Top 20 dates by videos watched
-- Videos by day of week (overall)
-- Videos by day of week (separate file for each quarter)
+## Setup
 
-## Data Transformation
+1. Install required dependencies:
 
-The script extracts and transforms the following fields from the Netflix CSV data:
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-- **Profile**: Extracted from filename
-- **Video Type**: Classified as 'show' or 'movie' based on title structure
-- **Video Name**: Main title of the content
-- **Show Season**: Season information (for shows only)
-- **Show Episode**: Episode information (for shows only)
-- **Date**: Converted from MM/DD/YY to YYYY-MM-DD format
-- **Year/Month/Day**: Extracted date components
-- **Day of Week**: Day name (Monday, Tuesday, etc.)
+2. Place your Netflix viewing history CSV files in the `input/` directory. The files should be named in the format:
 
-### Special Shows Configuration
+   ```bash
+   NetflixViewingHistory-<profile>-<additional info>.csv
+   ```
 
-For shows that don't follow the standard format (fewer colons in title), create a `shows.yml` file. For example:
+   On Windows, they can be found in the **Netflix app > Manage Profiles > (Select profile) > Viewing activity > Download all**
+
+3. Optionally, place ICS calendar files in the `input/` directory to automatically detect vacation periods.
+
+4. Optionally, update the `shows.yml` file in the root directory listing shows that don't follow the usual title format, and cannot be automatically recognized as shows.
+
+### Shows configuration
+
+For shows that don't follow the standard format (fewer colons in title), update the `shows.yml` file. For example:
 
 ```yaml
 - My Perfect Landing
@@ -75,27 +73,20 @@ For shows that don't follow the standard format (fewer colons in title), create 
 - Zak Storm
 ```
 
-## Requirements
+### File structure
 
-- Python 3.6+
-- matplotlib
-- pandas
-- PyYAML
-
-## File Structure
-
-```
+```bash
 ├── input/                         # Place files here
 |   ├── *.csv                      # Downloaded CSVs with Netflix viewing activity
 |   ├── *.ics                      # Calendar files for vacation periods (optional)
 ├── output/                        # Generated reports and charts
-│   ├── Profile1/
+│   ├── profile1/
 │   │   ├── *.json                 # Processed data
 │   │   ├── *.png                  # Enhanced visualizations (including yearly monthly charts)
-│   │   ├── Profile1_movies.yml    # Movies list
-│   │   ├── Profile1_shows.yml     # Shows list
-│   │   └── Profile1_netflix_viewing_history.htm  # Rich HTML report
-│   ├── Profile2/
+│   │   ├── profile1_movies.yml    # Movies list
+│   │   ├── profile1_shows.yml     # Shows list
+│   │   └── profile1_netflix_viewing_history.htm  # Rich HTML report
+│   ├── profile2/
 │   │   └── ...
 ├── shows.yml                      # Special shows configuration (optional)
 ├── netflix_analyzer.py            # Main script
