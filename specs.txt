@@ -37,3 +37,17 @@
   - Add a line chart showing the value with each point, before the 'Video Lists' section, with all quarters on the Y axis, and 2 lines for the average number of videos started per week: 1 for all school weeks and one for all vacation weeks
   - Add a line chart showing the value with each point, before the 'Video Lists' section, with all years on the Y axis, and 2 lines for the average number of videos started per week: 1 for all school weeks and one for all vacation weeks
   - In the 'Top 20 Dates by Videos watched' chart, use 1 color for vacation days (more time for watching), another color for Wed-Fri-Sat-Sun in school weeks (watching ok), and a third color for Mon-Tue-Thu in school weeks (watching may not be allowed)
+
+# Version 3.1
+- Add a 'vacation_day' boolean field to the json file
+- Undo this change made in version 3: 'Avoid annotation overlap (lists of video_names on the line charts) by cycling through different y-offset positions (20px, 80px, 140px)'
+- Move the 2 new charts that were added as the first charts at the top of the page, to be the last in the charts section
+- Merge all the quarterly 'Videos By Day' charts in blue into a single bar chart with quarterly values grouped by day
+- Change the yearly 'Videos By Day' School and Vacation bar charts to quarterly, and apply the same merging and grouping
+- In all bar charts where zero is a possible value, print the number zero when there is no bar
+- Keep the new colors from version 3 in the 'Top 20 Dates by Videos watched' chart, but assign them as follows:
+  - Green: Vacation days
+  - Yellow: School days Wed-Fri-Sat-Sun
+  - Red: School days Mon-Tue-Thu
+- Apply those same colors in the 'Videos by Day' charts for school and vacation days, and use the 2 different colors for Mon-Tue-Thu vs Wed-Fri-Sat-Sun in the charts for school weeks
+- Apply those same colors in the 2 'Avg Videos Per Week' charts, but school weeks can be entirely in red

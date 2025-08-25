@@ -10,11 +10,12 @@ import os
 import csv
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, date
 from collections import defaultdict, Counter
 import matplotlib.pyplot as plt
 import yaml
 import calendar
+import glob
 
 
 def load_special_shows():
@@ -26,6 +27,72 @@ def load_special_shows():
             if isinstance(data, list):
                 special_shows = data
     return special_shows
+
+
+def parse_ics_files(input_dir):
+    """Parse ICS files in the input directory to extract vacation periods."""
+    vacation_periods = []
+    ics_files = glob.glob(os.path.join(input_dir, '*.ics'))
+    
+    for ics_file in ics_files:
+        print(f"Processing ICS file: {ics_file}")
+        try:
+            with open(ics_file, 'r', encoding='utf-8') as f:
+                content = f.read()
+                
+                # Simple ICS parser for VEVENT entries
+                events = re.findall(r'BEGIN:VEVENT.*?END:VEVENT', content, re.DOTALL)
+                
+                for event in events:
+                    # Extract DTSTART and DTEND
+                    dtstart_match = re.search(r'DTSTART[^:]*:(\d{8})', event)
+                    dtend_match = re.search(r'DTEND[^:]*:(\d{8})', event)
+                    
+                    if dtstart_match and dtend_match:
+                        start_str = dtstart_match.group(1)
+                        end_str = dtend_match.group(1)
+                        
+                        try:
+                            start_date = datetime.strptime(start_str, '%Y%m%d').date()
+                            end_date = datetime.strptime(end_str, '%Y%m%d').date()
+                            
+                            # Add each day in the range
+                            current_date = start_date
+                            while current_date < end_date:  # End date is exclusive
+                                vacation_periods.append(current_date)
+                                current_date += timedelta(days=1)
+                                
+                        except ValueError as e:
+                            print(f"Error parsing date in {ics_file}: {e}")
+                            
+        except Exception as e:
+            print(f"Error reading {ics_file}: {e}")
+    
+    print(f"Loaded {len(vacation_periods)} vacation days from ICS files")
+    return set(vacation_periods)  # Return as set for faster lookup
+
+
+def is_vacation_day(date_obj, vacation_periods):
+    """Check if a given date is a vacation day."""
+    if isinstance(date_obj, str):
+        try:
+            date_obj = datetime.strptime(date_obj, '%Y-%m-%d').date()
+        except ValueError:
+            return False
+    elif isinstance(date_obj, datetime):
+        date_obj = date_obj.date()
+    
+    return date_obj in vacation_periods
+
+
+def get_school_day_type(date_obj, day_of_week, vacation_periods):
+    """Classify school days into different types for viewing restrictions."""
+    if is_vacation_day(date_obj, vacation_periods):
+        return 'vacation'
+    elif day_of_week in ['Wednesday', 'Friday', 'Saturday', 'Sunday']:
+        return 'school_ok'  # Wed-Fri-Sat-Sun: watching OK
+    else:  # Monday, Tuesday, Thursday
+        return 'school_restricted'  # Mon-Tue-Thu: watching may not be allowed
 
 
 def extract_profile_from_filename(filename):
@@ -226,6 +293,17 @@ def generate_html_report(profile, profile_dir):
         .file-link:hover {{
             text-decoration: underline;
         }}
+        .video-list {{
+            max-height: 400px;
+            overflow-y: auto;
+            margin: 0;
+            padding-left: 20px;
+            font-size: 12px;
+        }}
+        .video-list li {{
+            margin-bottom: 3px;
+            line-height: 1.3;
+        }}
     </style>
 </head>
 <body>
@@ -255,9 +333,24 @@ def generate_html_report(profile, profile_dir):
                 description = yml_file.replace(f'{profile}_', '').replace('.yml', '').title()
                 f.write(f"""            <div class="list-item">
                 <div class="list-title">{description}</div>
-                <a href="{yml_file}" class="file-link">{yml_file}</a>
-            </div>
 """)
+                
+                # Read and display YAML content directly
+                yml_path = os.path.join(profile_dir, yml_file)
+                try:
+                    with open(yml_path, 'r', encoding='utf-8') as yml_f:
+                        yml_content = yaml.safe_load(yml_f)
+                        if isinstance(yml_content, list):
+                            f.write("                <ul class=\"video-list\">\n")
+                            for item in yml_content:
+                                f.write(f"                    <li>{item}</li>\n")
+                            f.write("                </ul>\n")
+                        else:
+                            f.write(f"                <pre>{yaml.dump(yml_content, default_flow_style=False)}</pre>\n")
+                except Exception as e:
+                    f.write(f"                <p>Error reading {yml_file}: {e}</p>\n")
+                
+                f.write("            </div>\n")
             f.write("        </div>\n")
         
         f.write("""    </div>
@@ -267,7 +360,7 @@ def generate_html_report(profile, profile_dir):
     print(f"Generated HTML report: {report_path}")
 
 
-def process_csv_file(csv_path, output_dir, special_shows):
+def process_csv_file(csv_path, output_dir, special_shows, vacation_periods):
     """Process a single CSV file and generate all outputs."""
     filename = os.path.basename(csv_path)
     profile = extract_profile_from_filename(filename)
@@ -309,13 +402,13 @@ def process_csv_file(csv_path, output_dir, special_shows):
     print(f"Written intermediate JSON: {json_path}")
     
     # Generate visualizations
-    generate_visualizations(processed_data, profile, profile_dir)
+    generate_visualizations(processed_data, profile, profile_dir, vacation_periods)
     
     # Generate HTML report for this profile
     generate_html_report(profile, profile_dir)
 
 
-def generate_visualizations(data, profile, output_dir):
+def generate_visualizations(data, profile, output_dir, vacation_periods):
     """Generate all required visualizations."""
     print(f"Generating visualizations for {profile}...")
     
@@ -424,29 +517,40 @@ def generate_visualizations(data, profile, output_dir):
     # Create separate charts for each year
     for year in sorted(yearly_episodes.keys()):
         year_data = yearly_episodes[year]
-        if not year_data:
-            continue
-            
-        sorted_months = sorted(year_data.items())
+        
+        # Create data for all 12 months (including zero values)
+        all_months_data = []
+        all_months_names = []
+        
+        for month_num in range(1, 13):
+            month_name = calendar.month_name[month_num]
+            count = year_data.get(month_num, 0)
+            all_months_data.append(count)
+            all_months_names.append(month_name)
+        
         plt.figure(figsize=(12, 6))
-        months_list = [calendar.month_name[month] for month, count in sorted_months]
-        episodes_month_list = [count for month, count in sorted_months]
-        plt.plot(months_list, episodes_month_list, marker='o')
+        plt.plot(all_months_names, all_months_data, marker='o')
         plt.xlabel('Month')
         plt.ylabel('Number of Episodes')
         plt.title(f'{profile} - Show Episodes by Month ({year})')
         
         # Add video names annotations at each point (top shows for that month)
-        for i, (month, count) in enumerate(sorted_months):
+        annotation_offset = 0
+        for i, month_num in enumerate(range(1, 13)):
+            count = year_data.get(month_num, 0)
             if count > 0:
-                month_shows = yearly_shows[year][month]
+                month_shows = yearly_shows[year][month_num]
                 top_shows_month = sorted(month_shows.items(), key=lambda x: x[1], reverse=True)[:3]
                 show_names = [f"{name} ({cnt})" for name, cnt in top_shows_month]
                 annotation_text = "\n".join(show_names)
+                
+                # Alternate annotation positions to avoid overlap
+                y_offset = 20 + (annotation_offset % 3) * 60
                 plt.annotate(annotation_text, (i, count), 
-                            xytext=(10, 20), textcoords='offset points',
+                            xytext=(10, y_offset), textcoords='offset points',
                             fontsize=8, ha='left',
                             bbox={'boxstyle': 'round,pad=0.3', 'facecolor': 'yellow', 'alpha': 0.7})
+                annotation_offset += 1
         
         plt.xticks(rotation=45)
         plt.tight_layout()
@@ -502,41 +606,70 @@ def generate_visualizations(data, profile, output_dir):
     # Create separate charts for each year
     for year in sorted(yearly_movies.keys()):
         year_data = yearly_movies[year]
-        if not year_data:
-            continue
-            
-        sorted_movie_months = sorted(year_data.items())
+        
+        # Create data for all 12 months (including zero values)
+        all_months_data = []
+        all_months_names = []
+        
+        for month_num in range(1, 13):
+            month_name = calendar.month_name[month_num]
+            count = year_data.get(month_num, 0)
+            all_months_data.append(count)
+            all_months_names.append(month_name)
+        
         plt.figure(figsize=(12, 6))
-        movie_months_list = [calendar.month_name[month] for month, count in sorted_movie_months]
-        movie_month_counts = [count for month, count in sorted_movie_months]
-        plt.plot(movie_months_list, movie_month_counts, marker='o', color='red')
+        plt.plot(all_months_names, all_months_data, marker='o', color='red')
         plt.xlabel('Month')
         plt.ylabel('Number of Movies')
         plt.title(f'{profile} - Movies by Month ({year})')
         
         # Add movie names annotations at each point
-        for i, (month, count) in enumerate(sorted_movie_months):
+        annotation_offset = 0
+        for i, month_num in enumerate(range(1, 13)):
+            count = year_data.get(month_num, 0)
             if count > 0:
-                movie_list = yearly_movie_names[year][month][:3]  # Show top 3 movies
+                movie_list = yearly_movie_names[year][month_num][:3]  # Show top 3 movies
                 annotation_text = "\n".join(movie_list)
+                
+                # Alternate annotation positions to avoid overlap
+                y_offset = 20 + (annotation_offset % 3) * 60
                 plt.annotate(annotation_text, (i, count), 
-                            xytext=(10, 20), textcoords='offset points',
+                            xytext=(10, y_offset), textcoords='offset points',
                             fontsize=8, ha='left',
                             bbox={'boxstyle': 'round,pad=0.3', 'facecolor': 'lightcoral', 'alpha': 0.7})
+                annotation_offset += 1
         
         plt.xticks(rotation=45)
         plt.tight_layout()
         plt.savefig(os.path.join(output_dir, f'{profile}_movies_by_month_{year}.png'), dpi=300, bbox_inches='tight')
         plt.close()
     
-    # 7. Number of videos started by date, overall top 20
+    # 7. Number of videos started by date, overall top 20 (color-coded by school/vacation status)
     date_counts = Counter([item['start_date'] for item in data if item['start_date']])
     top_20_dates = date_counts.most_common(20)
     
     plt.figure(figsize=(12, 8))
     dates_list = [date for date, count in top_20_dates]
     date_counts_list = [count for date, count in top_20_dates]
-    bars = plt.barh(range(len(dates_list)), date_counts_list)
+    
+    # Determine colors based on school/vacation status
+    colors = []
+    for date_str in dates_list:
+        try:
+            date_obj = datetime.strptime(date_str, '%Y-%m-%d').date()
+            day_of_week = date_obj.strftime('%A')
+            
+            school_type = get_school_day_type(date_obj, day_of_week, vacation_periods)
+            if school_type == 'vacation':
+                colors.append('#FF6B6B')  # Red for vacation days (more time for watching)
+            elif school_type == 'school_ok':
+                colors.append('#4ECDC4')  # Teal for Wed-Fri-Sat-Sun in school weeks (watching OK)
+            else:  # school_restricted
+                colors.append('#FFE66D')  # Yellow for Mon-Tue-Thu in school weeks (watching may not be allowed)
+        except ValueError:
+            colors.append('#95A5A6')  # Gray for invalid dates
+    
+    bars = plt.barh(range(len(dates_list)), date_counts_list, color=colors)
     plt.yticks(range(len(dates_list)), dates_list)
     plt.xlabel('Number of Videos')
     plt.title(f'{profile} - Top 20 Dates by Videos Watched')
@@ -545,6 +678,14 @@ def generate_visualizations(data, profile, output_dir):
     for i, (bar, count) in enumerate(zip(bars, date_counts_list)):
         plt.text(bar.get_width() + 0.3, bar.get_y() + bar.get_height()/2, 
                 str(count), ha='left', va='center')
+    
+    # Add legend
+    import matplotlib.patches as mpatches
+    vacation_patch = mpatches.Patch(color='#FF6B6B', label='Vacation days')
+    school_ok_patch = mpatches.Patch(color='#4ECDC4', label='School days (Wed-Fri-Sat-Sun)')
+    school_restricted_patch = mpatches.Patch(color='#FFE66D', label='School days (Mon-Tue-Thu)')
+    plt.legend(handles=[vacation_patch, school_ok_patch, school_restricted_patch], 
+               loc='lower right', fontsize=9)
     
     plt.tight_layout()
     plt.gca().invert_yaxis()
@@ -573,6 +714,65 @@ def generate_visualizations(data, profile, output_dir):
     plt.tight_layout()
     plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_overall.png'), dpi=300, bbox_inches='tight')
     plt.close()
+    
+    # Additional school/vacation day of week charts (overall)
+    school_days_data = []
+    vacation_days_data = []
+    
+    for item in data:
+        if item['day_of_week'] and item['start_date']:
+            if is_vacation_day(item['start_date'], vacation_periods):
+                vacation_days_data.append(item)
+            else:
+                school_days_data.append(item)
+    
+    # School days chart (overall)
+    if school_days_data:
+        school_dow_counts = Counter([item['day_of_week'] for item in school_days_data])
+        school_dow_ordered = [(day, school_dow_counts.get(day, 0)) for day in days_order]
+        
+        plt.figure(figsize=(10, 6))
+        school_days_list = [day for day, count in school_dow_ordered]
+        school_dow_counts_list = [count for day, count in school_dow_ordered]
+        bars = plt.bar(school_days_list, school_dow_counts_list, color='#4ECDC4')
+        plt.xlabel('Day of Week')
+        plt.ylabel('Number of Videos')
+        plt.title(f'{profile} - Videos by Day of Week (School Days Overall)')
+        
+        # Add value labels on bars
+        for bar, count in zip(bars, school_dow_counts_list):
+            if count > 0:
+                plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                        str(count), ha='center', va='bottom')
+        
+        plt.xticks(rotation=45)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_school_overall.png'), dpi=300, bbox_inches='tight')
+        plt.close()
+    
+    # Vacation days chart (overall)
+    if vacation_days_data:
+        vacation_dow_counts = Counter([item['day_of_week'] for item in vacation_days_data])
+        vacation_dow_ordered = [(day, vacation_dow_counts.get(day, 0)) for day in days_order]
+        
+        plt.figure(figsize=(10, 6))
+        vacation_days_list = [day for day, count in vacation_dow_ordered]
+        vacation_dow_counts_list = [count for day, count in vacation_dow_ordered]
+        bars = plt.bar(vacation_days_list, vacation_dow_counts_list, color='#FF6B6B')
+        plt.xlabel('Day of Week')
+        plt.ylabel('Number of Videos')
+        plt.title(f'{profile} - Videos by Day of Week (Vacation Days Overall)')
+        
+        # Add value labels on bars
+        for bar, count in zip(bars, vacation_dow_counts_list):
+            if count > 0:
+                plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                        str(count), ha='center', va='bottom')
+        
+        plt.xticks(rotation=45)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_vacation_overall.png'), dpi=300, bbox_inches='tight')
+        plt.close()
     
     # 9. Number of videos started by day of week, separate file for each quarter
     quarterly_dow = defaultdict(lambda: defaultdict(int))
@@ -604,6 +804,183 @@ def generate_visualizations(data, profile, output_dir):
         plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_{quarter_key}.png'), dpi=300, bbox_inches='tight')
         plt.close()
     
+    # Add yearly school/vacation day of week charts
+    yearly_dow = defaultdict(lambda: defaultdict(int))
+    yearly_school_dow = defaultdict(lambda: defaultdict(int))
+    yearly_vacation_dow = defaultdict(lambda: defaultdict(int))
+    
+    for item in data:
+        if item['year'] and item['day_of_week'] and item['start_date']:
+            year = item['year']
+            dow = item['day_of_week']
+            yearly_dow[year][dow] += 1
+            
+            if is_vacation_day(item['start_date'], vacation_periods):
+                yearly_vacation_dow[year][dow] += 1
+            else:
+                yearly_school_dow[year][dow] += 1
+    
+    # Generate charts for each year
+    for year in sorted(yearly_dow.keys()):
+        # School days by year
+        if yearly_school_dow[year]:
+            school_dow_year_ordered = [(day, yearly_school_dow[year].get(day, 0)) for day in days_order]
+            
+            plt.figure(figsize=(10, 6))
+            year_school_days = [day for day, count in school_dow_year_ordered]
+            year_school_counts = [count for day, count in school_dow_year_ordered]
+            bars = plt.bar(year_school_days, year_school_counts, color='#4ECDC4')
+            plt.xlabel('Day of Week')
+            plt.ylabel('Number of Videos')
+            plt.title(f'{profile} - Videos by Day of Week (School Days {year})')
+            
+            # Add value labels on bars
+            for bar, count in zip(bars, year_school_counts):
+                if count > 0:
+                    plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                            str(count), ha='center', va='bottom')
+            
+            plt.xticks(rotation=45)
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_school_{year}.png'), dpi=300, bbox_inches='tight')
+            plt.close()
+        
+        # Vacation days by year
+        if yearly_vacation_dow[year]:
+            vacation_dow_year_ordered = [(day, yearly_vacation_dow[year].get(day, 0)) for day in days_order]
+            
+            plt.figure(figsize=(10, 6))
+            year_vacation_days = [day for day, count in vacation_dow_year_ordered]
+            year_vacation_counts = [count for day, count in vacation_dow_year_ordered]
+            bars = plt.bar(year_vacation_days, year_vacation_counts, color='#FF6B6B')
+            plt.xlabel('Day of Week')
+            plt.ylabel('Number of Videos')
+            plt.title(f'{profile} - Videos by Day of Week (Vacation Days {year})')
+            
+            # Add value labels on bars
+            for bar, count in zip(bars, year_vacation_counts):
+                if count > 0:
+                    plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.5, 
+                            str(count), ha='center', va='bottom')
+            
+            plt.xticks(rotation=45)
+            plt.tight_layout()
+            plt.savefig(os.path.join(output_dir, f'{profile}_videos_by_day_vacation_{year}.png'), dpi=300, bbox_inches='tight')
+            plt.close()
+    
+    # Average videos per week charts (before video lists)
+    # Calculate weekly averages for school vs vacation periods
+    
+    # Group data by quarters and years for weekly analysis
+    quarterly_school_weeks = defaultdict(lambda: defaultdict(int))  # quarter -> week -> count
+    quarterly_vacation_weeks = defaultdict(lambda: defaultdict(int))
+    yearly_school_weeks = defaultdict(lambda: defaultdict(int))  # year -> week -> count
+    yearly_vacation_weeks = defaultdict(lambda: defaultdict(int))
+    
+    for item in data:
+        if item['year'] and item['month'] and item['start_date']:
+            try:
+                date_obj = datetime.strptime(item['start_date'], '%Y-%m-%d').date()
+                year = item['year']
+                quarter = get_quarter(item['month'])
+                quarter_key = f"{year}-{quarter}"
+                
+                # Get the week number (ISO week)
+                year_week = date_obj.isocalendar()[:2]  # (year, week)
+                week_key = f"{year_week[0]}-W{year_week[1]:02d}"
+                
+                if is_vacation_day(date_obj, vacation_periods):
+                    quarterly_vacation_weeks[quarter_key][week_key] += 1
+                    yearly_vacation_weeks[year][week_key] += 1
+                else:
+                    quarterly_school_weeks[quarter_key][week_key] += 1
+                    yearly_school_weeks[year][week_key] += 1
+                    
+            except ValueError:
+                continue
+    
+    # Calculate average videos per week by quarter
+    quarterly_averages_school = []
+    quarterly_averages_vacation = []
+    quarter_labels = []
+    
+    all_quarters = set(quarterly_school_weeks.keys()) | set(quarterly_vacation_weeks.keys())
+    for quarter_key in sorted(all_quarters):
+        quarter_labels.append(quarter_key)
+        
+        # School weeks average
+        school_weeks = quarterly_school_weeks[quarter_key]
+        school_avg = sum(school_weeks.values()) / max(len(school_weeks), 1) if school_weeks else 0
+        quarterly_averages_school.append(school_avg)
+        
+        # Vacation weeks average
+        vacation_weeks = quarterly_vacation_weeks[quarter_key]
+        vacation_avg = sum(vacation_weeks.values()) / max(len(vacation_weeks), 1) if vacation_weeks else 0
+        quarterly_averages_vacation.append(vacation_avg)
+    
+    # Plot quarterly averages
+    if quarter_labels:
+        plt.figure(figsize=(12, 6))
+        x_pos = range(len(quarter_labels))
+        plt.plot(x_pos, quarterly_averages_school, marker='o', label='School weeks', color='#4ECDC4', linewidth=2)
+        plt.plot(x_pos, quarterly_averages_vacation, marker='s', label='Vacation weeks', color='#FF6B6B', linewidth=2)
+        
+        # Add value labels
+        for i, (school_avg, vacation_avg) in enumerate(zip(quarterly_averages_school, quarterly_averages_vacation)):
+            plt.text(i, school_avg + 0.2, f'{school_avg:.1f}', ha='center', va='bottom', fontsize=9)
+            plt.text(i, vacation_avg + 0.2, f'{vacation_avg:.1f}', ha='center', va='bottom', fontsize=9)
+        
+        plt.xlabel('Quarter')
+        plt.ylabel('Average Videos per Week')
+        plt.title(f'{profile} - Average Videos per Week by Quarter (School vs Vacation)')
+        plt.xticks(x_pos, quarter_labels, rotation=45)
+        plt.legend()
+        plt.grid(True, alpha=0.3)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_dir, f'{profile}_avg_videos_per_week_quarterly.png'), dpi=300, bbox_inches='tight')
+        plt.close()
+    
+    # Calculate average videos per week by year
+    yearly_averages_school = []
+    yearly_averages_vacation = []
+    year_labels = []
+    
+    all_years = set(yearly_school_weeks.keys()) | set(yearly_vacation_weeks.keys())
+    for year in sorted(all_years):
+        year_labels.append(str(year))
+        
+        # School weeks average
+        school_weeks = yearly_school_weeks[year]
+        school_avg = sum(school_weeks.values()) / max(len(school_weeks), 1) if school_weeks else 0
+        yearly_averages_school.append(school_avg)
+        
+        # Vacation weeks average
+        vacation_weeks = yearly_vacation_weeks[year]
+        vacation_avg = sum(vacation_weeks.values()) / max(len(vacation_weeks), 1) if vacation_weeks else 0
+        yearly_averages_vacation.append(vacation_avg)
+    
+    # Plot yearly averages
+    if year_labels:
+        plt.figure(figsize=(10, 6))
+        x_pos = range(len(year_labels))
+        plt.plot(x_pos, yearly_averages_school, marker='o', label='School weeks', color='#4ECDC4', linewidth=2)
+        plt.plot(x_pos, yearly_averages_vacation, marker='s', label='Vacation weeks', color='#FF6B6B', linewidth=2)
+        
+        # Add value labels
+        for i, (school_avg, vacation_avg) in enumerate(zip(yearly_averages_school, yearly_averages_vacation)):
+            plt.text(i, school_avg + 0.2, f'{school_avg:.1f}', ha='center', va='bottom', fontsize=10)
+            plt.text(i, vacation_avg + 0.2, f'{vacation_avg:.1f}', ha='center', va='bottom', fontsize=10)
+        
+        plt.xlabel('Year')
+        plt.ylabel('Average Videos per Week')
+        plt.title(f'{profile} - Average Videos per Week by Year (School vs Vacation)')
+        plt.xticks(x_pos, year_labels)
+        plt.legend()
+        plt.grid(True, alpha=0.3)
+        plt.tight_layout()
+        plt.savefig(os.path.join(output_dir, f'{profile}_avg_videos_per_week_yearly.png'), dpi=300, bbox_inches='tight')
+        plt.close()
+    
     # 10. Alphabetical lists of all videos watched
     unique_movies = sorted({item['video_name'] for item in movies})
     unique_shows = sorted({item['video_name'] for item in shows})
@@ -632,6 +1009,9 @@ def main():
     if special_shows:
         print(f"Loaded {len(special_shows)} special shows from shows.yml")
     
+    # Load vacation periods from ICS files
+    vacation_periods = parse_ics_files(input_dir)
+    
     # Create output directory if it doesn't exist
     os.makedirs(output_dir, exist_ok=True)
     
@@ -649,7 +1029,7 @@ def main():
         csv_path = os.path.join(input_dir, csv_file)
         profile = extract_profile_from_filename(csv_file)
         if profile:
-            process_csv_file(csv_path, output_dir, special_shows)
+            process_csv_file(csv_path, output_dir, special_shows, vacation_periods)
     
     print("All files processed successfully!")
 

@@ -15,7 +15,9 @@ This Python script parses Netflix viewing history CSV files and generates visual
    ```
    On Windows, they can be found in the Netflix app > Manage Profiles > (Select profile) > Viewing activity > Download all
 
-3. Optionally, create a `shows.yml` file in the root directory listing shows that don't follow the usual title format (fewer colons), and cannot be automatically recognized as shows.
+3. Optionally, place ICS calendar files in the `input/` directory to automatically detect vacation periods. The script will parse VEVENT entries with DTSTART and DTEND dates to identify vacation days for enhanced analysis.
+
+4. Optionally, update the `shows.yml` file in the root directory listing shows that don't follow the usual title format (fewer colons), and cannot be automatically recognized as shows.
 
 ## Usage
 
@@ -94,6 +96,7 @@ For shows that don't follow the standard format (fewer colons in title), create 
 │   ├── Profile2/
 │   │   └── ...
 ├── shows.yml                      # Special shows configuration (optional)
+├── *.ics                          # Calendar files for vacation periods (optional)
 ├── netflix_analyzer.py            # Main script
 ├── requirements.txt               # Python dependencies
 └── README.md                      # This file
