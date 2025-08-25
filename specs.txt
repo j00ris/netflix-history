@@ -41,7 +41,6 @@
 # Version 3.1
 - Add a 'vacation_day' boolean field to the json file
 - Undo this change made in version 3: 'Avoid annotation overlap (lists of video_names on the line charts) by cycling through different y-offset positions (20px, 80px, 140px)'
-- Move the 2 new charts that were added as the first charts at the top of the page, to be the last in the charts section
 - Merge all the quarterly 'Videos By Day' charts in blue into a single bar chart with quarterly values grouped by day
 - Change the yearly 'Videos By Day' School and Vacation bar charts to quarterly, and apply the same merging and grouping
 - In all bar charts where zero is a possible value, print the number zero when there is no bar
@@ -51,3 +50,7 @@
   - Red: School days Mon-Tue-Thu
 - Apply those same colors in the 'Videos by Day' charts for school and vacation days, and use the 2 different colors for Mon-Tue-Thu vs Wed-Fri-Sat-Sun in the charts for school weeks
 - Apply those same colors in the 2 'Avg Videos Per Week' charts, but school weeks can be entirely in red
+
+# Version 3.2
+- Split the merged charts into separate files by year, and replace the word 'Merged' by the year
+- Move 'Avg Videos Per Week Quarterly' and 'Avg Videos Per Week Yearly' down, to be the last charts on the htm page

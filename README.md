@@ -85,8 +85,10 @@ For shows that don't follow the standard format (fewer colons in title), create 
 ## File Structure
 
 ```
-├── input/                          # Place Netflix CSV files here
-├── output/                         # Generated reports and charts
+├── input/                         # Place files here
+|   ├── *.csv                      # Downloaded CSVs with Netflix viewing activity
+|   ├── *.ics                      # Calendar files for vacation periods (optional)
+├── output/                        # Generated reports and charts
 │   ├── Profile1/
 │   │   ├── *.json                 # Processed data
 │   │   ├── *.png                  # Enhanced visualizations (including yearly monthly charts)
@@ -96,8 +98,9 @@ For shows that don't follow the standard format (fewer colons in title), create 
 │   ├── Profile2/
 │   │   └── ...
 ├── shows.yml                      # Special shows configuration (optional)
-├── *.ics                          # Calendar files for vacation periods (optional)
 ├── netflix_analyzer.py            # Main script
 ├── requirements.txt               # Python dependencies
+├── specs.txt                      # Instructions for AI coding agents
+├── chat.log                       # Requests to apply instructions
 └── README.md                      # This file
 ```
