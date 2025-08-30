@@ -1,0 +1,4 @@
+# Ignore everything in this directory
+*
+# Except this file, which ensures that the directory exists
+!.gitignore

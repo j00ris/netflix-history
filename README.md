@@ -2,21 +2,21 @@
 
 This Python script parses Netflix viewing history CSV files and generates visualizations and reports.
 
+It was written to test a very lightweight spec-driven process in Cursor (settings: agent, claude-4-sonnet, max, keep all) without Cursor rules, without guidelines for UI design, and without making manual corrections to the generated script.
+
 ## Usage
 
 Run the script:
 
 ```bash
-python netflix_analyzer.py
+python analyze_netflix_history.py
 ```
 
 ## Output
 
-The script will create a subdirectory for each profile in the `output/` directory containing:
+The script will create a subdirectory for each Netflix profile in the `output/` directory containing:
 
 ### Visualizations (PNG charts)
-
-Enhanced charts with value labels on bars and video names on line chart points:
 
 - Show episodes by month (with shows annotated at each point), split by year
 - Movies by month (with movies annotated at each point), split by year
@@ -82,16 +82,16 @@ For shows that don't follow the standard format (fewer colons in title), update 
 ├── output/                        # Generated reports and charts
 │   ├── profile1/
 │   │   ├── *.json                 # Processed data
-│   │   ├── *.png                  # Enhanced visualizations (including yearly monthly charts)
+│   │   ├── *.png                  # Visualizations
 │   │   ├── profile1_movies.yml    # Movies list
 │   │   ├── profile1_shows.yml     # Shows list
 │   │   └── profile1_netflix_viewing_history.htm  # Rich HTML report
 │   ├── profile2/
 │   │   └── ...
-├── shows.yml                      # Special shows configuration (optional)
-├── netflix_analyzer.py            # Main script
+├── analyze_netflix_history.py     # Main script
+├── shows.yml                      # List of shows without season (optional)
+├── README.md                      # This file
 ├── requirements.txt               # Python dependencies
 ├── specs.txt                      # Instructions for AI coding agents
-├── chat.log                       # Requests to apply instructions
-└── README.md                      # This file
+└── chat.log                       # Requests to apply instructions
 ```
